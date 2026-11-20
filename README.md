@@ -20,7 +20,7 @@ Fitness Management Service — учебный курсовой проект, п�
 - Формирование аналитических отчётов.
 - Ведение журнала аудита изменений.
 
-**Текущее состояние:** инфраструктура приложения настроена. Реализация ORM-моделей, миграций и бизнес-операций запланирована на следующие этапы.
+**Текущее состояние:** реализованы инфраструктура, ORM-модели, начальная миграция и регистрация клиента через API.
 
 ## Технологический стек
 
@@ -73,9 +73,19 @@ Fitness Management Service — учебный курсовой проект, п�
 
 Установить собственные пароли PostgreSQL в `.env`.
 
+Добавить `DATABASE_URL` для роли миграций, например `postgresql+asyncpg://fitness_migrator:<url-encoded-password>@127.0.0.1:5433/fitness_db`. Указать фактический `POSTGRES_PORT`; специальные символы пароля закодировать для URL.
+
 **2. Запустить контейнеры**
 
 `docker compose up --build -d`
+
+Применить миграции из окружения, где установлен Alembic и задан `DATABASE_URL` для роли, владеющей таблицами. Проверить, что URL указывает на порт этого проекта, а не другой локальной PostgreSQL. В существующем локальном томе таблицами владеет `fitness_admin`; в API продолжает использоваться только `fitness_app`:
+
+`venv/bin/alembic upgrade head`
+
+Последняя миграция выдаёт роли `fitness_app` права `SELECT` и `INSERT` только на `public.users`.
+
+Если порт 5433 занят, задать свободный `POSTGRES_PORT` в `.env` и тот же порт в `DATABASE_URL` перед запуском Compose и Alembic.
 
 **3. Проверить состояние**
 
@@ -93,16 +103,22 @@ http://localhost:8000/docs
 
 Второй эндпоинт должен вернуть статус `ok` и пользователя БД `fitness_app`.
 
+Регистрация клиента доступна через `POST http://localhost:8000/api/v1/auth/register` с полями `full_name`, `email` и `password`.
+
 ## Тестирование
 
-Запуск тестов внутри контейнера приложения:
+Запуск тестов без подключения к тестовой БД:
 
-`docker compose exec api pytest -v`
+`venv/bin/python -m pytest -q`
 
-На текущем этапе реализованы два smoke-теста:
+Проверка подключения и интеграционные тесты требуют отдельной PostgreSQL с именем `*_test`:
 
-- Проверка работоспособности FastAPI.
-- Проверка подключения приложения к PostgreSQL.
+1. Скопировать `.env.test.example` в `.env.test` и задать отдельные пароли.
+2. Запустить `docker compose --env-file .env.test -f compose.test.yaml up -d test_db`.
+3. Выполнить `docker compose --env-file .env.test -f compose.test.yaml run --build --rm test_runner alembic upgrade head`.
+4. Выполнить `docker compose --env-file .env.test -f compose.test.yaml run --rm test_runner`.
+
+Тестовые URL формируются из `.env.test` внутри Compose. Используйте URL-совместимые пароли. Тесты не очищают `fitness_db` и не создают таблицы через ORM.
 
 ## Работа с Docker
 
@@ -136,10 +152,10 @@ http://localhost:8000/docs
 - [x] Контейнер FastAPI.
 - [x] Асинхронное подключение SQLAlchemy.
 - [x] Базовые smoke-тесты.
-- [ ] ORM-модели SQLAlchemy.
-- [ ] Начальная миграция Alembic.
-- [ ] Репозитории и Unit of Work.
-- [ ] Бизнес-сервисы и HTTP API.
+- [x] ORM-модели SQLAlchemy.
+- [x] Начальная миграция Alembic.
+- [x] Unit of Work и репозиторий User.
+- [x] Сервис регистрации клиента и HTTP API.
 - [ ] Интеграционные тесты и аналитические отчёты.
 
 Проект разрабатывается в рамках курсовой работы.
