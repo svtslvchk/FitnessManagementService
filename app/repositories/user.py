@@ -18,7 +18,8 @@ class UserRepository:
 
     async def get_by_email(self, email: str) -> User | None:
         return await self.session.scalar(
-            select(User).options(raiseload("*")).where(User.email == email.strip().lower())
+            select(User).options(raiseload("*"))
+            .where(User.email == email.strip().lower())
         )
 
     async def create(

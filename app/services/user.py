@@ -5,10 +5,10 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 
 from app.core.security import hash_password
-from app.db.uow import SqlAlchemyUnitOfWork
+from app.db.uow import UnitOfWork
 from app.exceptions.user import UserAlreadyExistsError, UserNotFoundError
 from app.models import User
-from app.schemas.user import UserCreate
+from app.schemas.user import UserCreateSchema
 
 
 def _is_email_unique_violation(error: IntegrityError) -> bool:
@@ -24,15 +24,17 @@ def _is_email_unique_violation(error: IntegrityError) -> bool:
             and getattr(cause, "constraint_name", None) == "users_email_key"
         ):
             return True
-        pending.extend((getattr(cause, "__cause__", None), getattr(cause, "orig", None)))
+        pending.extend(
+            (getattr(cause, "__cause__", None), getattr(cause, "orig", None))
+        )
     return False
 
 
 class UserService:
-    def __init__(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+    def __init__(self, uow_factory: Callable[[], UnitOfWork]) -> None:
         self.uow_factory = uow_factory
 
-    async def register_client(self, data: UserCreate) -> User:
+    async def register_client(self, data: UserCreateSchema) -> User:
         email = data.email.strip().lower()
         try:
             async with self.uow_factory() as uow:
@@ -42,7 +44,8 @@ class UserService:
                 user = await uow.users.create(
                     full_name=data.full_name,
                     email=email,
-                    password_hash=await asyncio.to_thread(hash_password, data.password),
+                    password_hash=await asyncio.to_thread(
+                        hash_password, data.password),
                     role="client",
                 )
                 await uow.commit()

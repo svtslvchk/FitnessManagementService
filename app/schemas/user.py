@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
-class UserCreate(BaseModel):
+class UserCreateSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     full_name: str = Field(min_length=1, max_length=200)
@@ -29,7 +29,7 @@ class UserCreate(BaseModel):
         return value.lower()
 
 
-class UserRead(BaseModel):
+class UserSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID

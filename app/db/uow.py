@@ -1,15 +1,17 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.repositories.user_repository import UserRepository
+from app.repositories.user import UserRepository
 
 
-class SqlAlchemyUnitOfWork:
-    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+class UnitOfWork:
+    def __init__(
+            self, session_factory: async_sessionmaker[AsyncSession]
+    ) -> None:
         self.session_factory = session_factory
         self.session: AsyncSession | None = None
         self.users: UserRepository | None = None
 
-    async def __aenter__(self) -> "SqlAlchemyUnitOfWork":
+    async def __aenter__(self) -> "UnitOfWork":
         self.session = self.session_factory()
         self.users = UserRepository(self.session)
         return self
