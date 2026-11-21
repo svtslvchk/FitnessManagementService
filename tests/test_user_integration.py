@@ -13,7 +13,7 @@ from app.exceptions.user import UserAlreadyExistsError
 from app.main import app
 from app.models import User
 from app.schemas.user import UserCreate
-from app.services.user_service import UserService
+from app.services.user import UserService
 
 
 pytestmark = pytest.mark.skipif(

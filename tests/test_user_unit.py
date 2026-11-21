@@ -14,9 +14,9 @@ from app.db.uow import SqlAlchemyUnitOfWork
 from app.dependencies.user import get_user_service
 from app.exceptions.user import UserAlreadyExistsError, UserNotFoundError
 from app.main import app
-from app.repositories.user_repository import UserRepository
+from app.repositories.user import UserRepository
 from app.schemas.user import UserCreate, UserRead
-from app.services.user_service import UserService
+from app.services.user import UserService
 
 
 class FakeSession:
