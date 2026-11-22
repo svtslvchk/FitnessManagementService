@@ -30,6 +30,11 @@ services:
       DB_NAME: ${POSTGRES_DB}
       DB_USER: fitness_app
       DB_PASSWORD: ${APP_DB_PASSWORD}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      JWT_ISSUER: ${JWT_ISSUER:-fitness-management-service}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-fitness-management-service-api}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:

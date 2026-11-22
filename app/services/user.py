@@ -61,4 +61,5 @@ class UserService:
             user = await uow.users.get_by_id(user_id)
             if user is None:
                 raise UserNotFoundError(user_id)
+            uow.detach(user)
             return user

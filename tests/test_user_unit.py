@@ -10,12 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from unittest.mock import AsyncMock
 
 from app.core.security import hash_password, verify_password
-from app.db.uow import SqlAlchemyUnitOfWork
+from app.db.uow import UnitOfWork
 from app.dependencies.user import get_user_service
 from app.exceptions.user import UserAlreadyExistsError, UserNotFoundError
 from app.main import app
 from app.repositories.user import UserRepository
-from app.schemas.user import UserCreate, UserRead
+from app.schemas.user import UserCreateSchema, UserReadSchema
 from app.services.user import UserService
 
 
@@ -83,6 +83,9 @@ class FakeUow:
     async def commit(self):
         self.committed = True
 
+    def detach(self, entity):
+        pass
+
 
 def valid_data(**changes):
     values = {
@@ -91,7 +94,7 @@ def valid_data(**changes):
         "password": "ExamplePassword123!",
     }
     values.update(changes)
-    return UserCreate(**values)
+    return UserCreateSchema(**values)
 
 
 def test_user_schemas_and_argon2_passwords():
@@ -143,23 +146,23 @@ async def test_uow_commit_rollback_close_and_fresh_sessions():
         sessions.append(session)
         return session
 
-    async with SqlAlchemyUnitOfWork(factory) as uow:
+    async with UnitOfWork(factory) as uow:
         assert uow.users.session is uow.session
         await uow.commit()
     assert sessions[0].committed and sessions[0].closed
     assert not sessions[0].rolled_back
 
-    async with SqlAlchemyUnitOfWork(factory):
+    async with UnitOfWork(factory):
         pass
     assert sessions[1].rolled_back and sessions[1].closed
     assert sessions[0] is not sessions[1]
 
     with pytest.raises(RuntimeError):
-        async with SqlAlchemyUnitOfWork(factory):
+        async with UnitOfWork(factory):
             raise RuntimeError("operation failed")
     assert sessions[2].rolled_back and sessions[2].closed
 
-    async with SqlAlchemyUnitOfWork(factory) as uow:
+    async with UnitOfWork(factory) as uow:
         await uow.rollback()
     assert sessions[3].rolled_back and sessions[3].closed
 
@@ -233,7 +236,7 @@ def test_registration_api_response_validation_and_conflict():
             body = response.json()
             assert body["role"] == "client"
             assert body["email"] == "ivan@example.com"
-            assert set(body) == set(UserRead.model_fields)
+            assert set(body) == set(UserReadSchema.model_fields)
             assert "password" not in body and "password_hash" not in body
             assert client.post("/api/v1/auth/register", json=payload).status_code == 409
             for invalid in (

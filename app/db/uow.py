@@ -36,3 +36,8 @@ class UnitOfWork:
         if self.session is None:
             raise RuntimeError("Unit of Work is not active")
         await self.session.rollback()
+
+    def detach(self, entity: object) -> None:
+        if self.session is None:
+            raise RuntimeError("Unit of Work is not active")
+        self.session.expunge(entity)

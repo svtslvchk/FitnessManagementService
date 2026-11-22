@@ -29,7 +29,7 @@ class UserCreateSchema(BaseModel):
         return value.lower()
 
 
-class UserSchema(BaseModel):
+class UserReadSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
