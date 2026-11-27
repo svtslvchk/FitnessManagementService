@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, String, func, select, text
+from sqlalchemy import ColumnElement, String, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
@@ -181,6 +181,40 @@ class MembershipRepository:
         if status is not None and status != membership.status:
             await self.update_status(membership, status)
         return membership
+
+    async def get_status_sync_candidates(
+        self, *, as_of: datetime, limit: int, after: tuple[UUID, UUID] | None = None,
+    ) -> list[tuple[UUID, UUID]]:
+        query = select(Membership.user_id, Membership.id).where(
+            Membership.status.in_(_LIVE_STATUSES),
+            _effective_status(as_of) != Membership.status,
+        )
+        if after is not None:
+            query = query.where(tuple_(Membership.user_id, Membership.id) > tuple_(*after))
+        result = await self.session.execute(
+            query.order_by(Membership.user_id, Membership.id).limit(limit)
+        )
+        return [(user_id, membership_id) for user_id, membership_id in result]
+
+    async def count_booked(self, membership_id: UUID) -> int:
+        result = await self.session.execute(
+            select(func.public.count_membership_bookings(membership_id))
+        )
+        return result.scalar_one()
+
+    async def has_booked_in_period(
+        self, membership_id: UUID, starts_at: datetime, ends_at: datetime
+    ) -> bool:
+        result = await self.session.execute(
+            select(func.public.membership_has_bookings_during(membership_id, starts_at, ends_at))
+        )
+        return result.scalar_one()
+
+    async def has_visit_debit(self, membership_id: UUID) -> bool:
+        result = await self.session.execute(
+            select(func.public.membership_has_visit_debit(membership_id))
+        )
+        return result.scalar_one()
 
     async def purchase(
         self, user_id: UUID, plan_id: int, payment_method: PaymentMethod

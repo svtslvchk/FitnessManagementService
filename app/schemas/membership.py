@@ -45,3 +45,12 @@ class MembershipListSchema(BaseModel):
 class MembershipPurchaseResultSchema(BaseModel):
     membership: MembershipReadSchema
     payment: PaymentReadSchema
+
+
+class MembershipRefundSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class MembershipRefundResultSchema(BaseModel):
+    membership: MembershipReadSchema
+    payment: PaymentReadSchema

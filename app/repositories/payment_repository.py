@@ -53,6 +53,21 @@ class PaymentRepository:
             )
         )
 
+    async def get_successful_refund(self, membership_id: UUID) -> Payment | None:
+        return await self.session.scalar(
+            select(Payment).options(raiseload("*")).where(
+                Payment.membership_id == membership_id,
+                Payment.operation == "refund",
+                Payment.status == "succeeded",
+            )
+        )
+
+    async def refund_membership(self, admin_id: UUID, membership_id: UUID) -> UUID:
+        result = await self.session.execute(
+            select(func.public.refund_membership(admin_id, membership_id))
+        )
+        return result.scalar_one()
+
     async def get_by_user_id(
         self,
         user_id: UUID,

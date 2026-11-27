@@ -1,8 +1,9 @@
+from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import AwareDatetime
 
 from app.dependencies.auth import get_current_user, require_roles
@@ -10,6 +11,8 @@ from app.dependencies.membership import get_membership_service
 from app.exceptions.membership import (
     ActiveMembershipAlreadyExistsError,
     MembershipAccessDeniedError,
+    MembershipLifecycleConflictError,
+    MembershipLifecycleRetryError,
     MembershipNotFoundError,
     MembershipPurchaseUnavailableError,
 )
@@ -20,7 +23,14 @@ from app.schemas.membership import (
     MembershipPurchaseResultSchema,
     MembershipPurchaseSchema,
     MembershipReadSchema,
+    MembershipRefundResultSchema,
+    MembershipRefundSchema,
     MembershipStatus,
+)
+from app.schemas.membership_freeze import (
+    MembershipFreezeCreateSchema,
+    MembershipFreezeListSchema,
+    MembershipFreezeResultSchema,
 )
 from app.services.membership_service import MembershipService
 
@@ -29,10 +39,37 @@ router = APIRouter(prefix="/memberships", tags=["memberships"])
 require_client = require_roles("client")
 require_admin = require_roles("admin")
 Client = Annotated[User, Depends(require_client)]
+Admin = Annotated[User, Depends(require_admin)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Service = Annotated[MembershipService, Depends(get_membership_service)]
 PageLimit = Annotated[int, Query(ge=1, le=100)]
 PageOffset = Annotated[int, Query(ge=0, le=2_147_483_647)]
+_MEMBERSHIP_READ_ERRORS = {
+    401: {"description": "Authentication required"},
+    403: {"description": "Membership access denied"},
+    404: {"description": "Membership not found"},
+}
+_MEMBERSHIP_WRITE_ERRORS = {
+    **_MEMBERSHIP_READ_ERRORS,
+    409: {"description": "Operation conflicts with current state"},
+    503: {"description": "Concurrent operation interrupted the transaction"},
+}
+
+
+@contextmanager
+def _lifecycle_http_errors():
+    try:
+        yield
+    except MembershipNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Membership not found") from error
+    except MembershipAccessDeniedError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Membership access denied") from error
+    except MembershipLifecycleConflictError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, error.detail) from error
+    except MembershipLifecycleRetryError as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Transaction was interrupted, try again"
+        ) from error
 
 
 @router.post(
@@ -109,3 +146,41 @@ async def get_membership(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Membership not found") from error
     except MembershipAccessDeniedError as error:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Membership access denied") from error
+
+
+@router.post(
+    "/{membership_id}/freeze", response_model=MembershipFreezeResultSchema,
+    status_code=status.HTTP_201_CREATED, responses=_MEMBERSHIP_WRITE_ERRORS,
+)
+async def freeze_membership(
+    membership_id: UUID, data: MembershipFreezeCreateSchema, user: Client, service: Service,
+) -> MembershipFreezeResultSchema:
+    with _lifecycle_http_errors():
+        return await service.freeze_membership(user.id, membership_id, data)
+
+
+@router.get(
+    "/{membership_id}/freezes", response_model=MembershipFreezeListSchema,
+    responses=_MEMBERSHIP_READ_ERRORS,
+)
+async def get_membership_freezes(
+    membership_id: UUID, user: CurrentUser, service: Service,
+    limit: PageLimit = 20, offset: PageOffset = 0,
+) -> MembershipFreezeListSchema:
+    with _lifecycle_http_errors():
+        return await service.get_membership_freezes(
+            membership_id, user_id=user.id, is_admin=user.role == "admin",
+            limit=limit, offset=offset,
+        )
+
+
+@router.post(
+    "/{membership_id}/refund", response_model=MembershipRefundResultSchema,
+    responses=_MEMBERSHIP_WRITE_ERRORS,
+)
+async def refund_membership(
+    membership_id: UUID, admin: Admin, service: Service,
+    data: Annotated[MembershipRefundSchema | None, Body()] = None,
+) -> MembershipRefundResultSchema:
+    with _lifecycle_http_errors():
+        return await service.refund_membership(admin.id, membership_id)
