@@ -27,19 +27,32 @@ def unique_email() -> str:
 
 
 @pytest.mark.asyncio
-async def test_test_database_role_and_registration_privileges():
+async def test_test_database_role_and_user_management_privileges():
     async with engine.connect() as connection:
-        user, can_select, can_insert = (
+        user, can_select, can_insert, can_delete, can_update_table = (
             await connection.execute(
                 text(
                     "SELECT current_user, "
                     "has_table_privilege(current_user, 'public.users', 'SELECT'), "
-                    "has_table_privilege(current_user, 'public.users', 'INSERT')"
+                    "has_table_privilege(current_user, 'public.users', 'INSERT'), "
+                    "has_table_privilege(current_user, 'public.users', 'DELETE'), "
+                    "has_table_privilege(current_user, 'public.users', 'UPDATE')"
                 )
             )
         ).one()
+        writable_columns = (
+            await connection.scalars(
+                text(
+                    "SELECT attname FROM pg_attribute "
+                    "WHERE attrelid = 'public.users'::regclass AND attnum > 0 "
+                    "AND has_column_privilege(current_user, attrelid, attnum, 'UPDATE')"
+                )
+            )
+        ).all()
     assert user == "fitness_app"
     assert can_select and can_insert
+    assert not can_delete and not can_update_table
+    assert set(writable_columns) == {"full_name", "is_active"}
 
 
 @pytest.mark.asyncio
