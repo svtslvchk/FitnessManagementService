@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
@@ -11,11 +11,12 @@ from app.exceptions.membership_usage import (
     MembershipUsageBookingNotFoundError,
     MembershipUsageConflictError,
     MembershipUsageNotFoundError,
+    MembershipVisitBalanceIntegrityError,
     VisitAlreadyCompensatedError,
     VisitCompensationNotAllowedError,
     VisitWriteOffNotAllowedError,
 )
-from app.models import ClassBooking, Membership
+from app.models import ClassBooking, ClassSession, Membership
 from app.repositories.membership_usage_repository import MembershipUsageRepository
 from app.schemas.membership_usage import DebitReason, MembershipUsageReadSchema, MembershipVisitBalanceSchema
 
@@ -35,10 +36,13 @@ class MembershipUsageService:
         if balance is None:
             raise MembershipNotFoundError(membership_id)
         visits_left, reserved_visits = balance
+        available_visits = visits_left - reserved_visits
+        if available_visits < 0:
+            raise MembershipVisitBalanceIntegrityError(membership_id, visits_left, reserved_visits)
         return MembershipVisitBalanceSchema(
             visits_left=visits_left,
             reserved_visits=reserved_visits,
-            available_visits=visits_left - reserved_visits,
+            available_visits=available_visits,
         )
 
     async def get_available_visits(self, membership_id: UUID) -> int:
@@ -61,33 +65,47 @@ class MembershipUsageService:
         usage = self._usage
         memberships = self.uow.memberships
         assert memberships is not None
-        booking, membership = await self._lock_booking(booking_id)
+        booking, membership, class_session = await self._lock_booking(booking_id)
+        if booking.status not in ("attended", "no_show"):
+            raise VisitWriteOffNotAllowedError(booking_id)
+        checked_in_at = await usage.get_checked_in_at(booking_id)
         reason: DebitReason
         if booking.status == "attended":
-            if not await usage.has_visit(booking_id):
+            if checked_in_at is None:
                 raise VisitWriteOffNotAllowedError(booking_id)
             reason = "check_in"
-        elif booking.status == "no_show":
-            reason = "no_show"
         else:
-            raise VisitWriteOffNotAllowedError(booking_id)
+            if checked_in_at is not None:
+                raise VisitWriteOffNotAllowedError(booking_id)
+            reason = "no_show"
 
         existing = await usage.get_debit_by_booking_id(booking_id)
         if existing is not None:
-            if existing.reason != reason:
+            if existing.reason != reason or existing.membership_id != membership.id:
                 raise VisitWriteOffNotAllowedError(booking_id)
             return MembershipUsageReadSchema.model_validate(existing)
-        if membership.status == "cancelled":
+
+        now = datetime.now(UTC)
+        if class_session.status == "cancelled":
             raise VisitWriteOffNotAllowedError(booking_id)
-        reserved_visits = await usage.count_booked(membership.id)
-        if membership.visits_left <= reserved_visits:
+        if checked_in_at is not None:
+            if not class_session.starts_at - timedelta(minutes=15) <= checked_in_at <= class_session.ends_at:
+                raise VisitWriteOffNotAllowedError(booking_id)
+        elif now <= class_session.ends_at:
+            raise VisitWriteOffNotAllowedError(booking_id)
+        if not await memberships.covers_visit_at(membership.id, starts_at=class_session.starts_at):
+            raise VisitWriteOffNotAllowedError(booking_id)
+        if membership.visits_left <= 0:
+            raise InsufficientVisitsError(membership.id)
+        remaining_visits = membership.visits_left - 1
+        if remaining_visits < await usage.count_booked(membership.id):
             raise InsufficientVisitsError(membership.id)
 
+        membership.visits_left = remaining_visits
         debit = await usage.create_debit(
             membership_id=membership.id, booking_id=booking_id, reason=reason,
         )
-        membership.visits_left -= 1
-        await memberships.synchronize_status(membership, as_of=datetime.now(UTC))
+        await memberships.synchronize_status(membership, as_of=now)
         return MembershipUsageReadSchema.model_validate(debit)
 
     async def compensate_visit(self, usage_id: UUID, actor_id: UUID) -> MembershipUsageReadSchema:
@@ -100,7 +118,7 @@ class MembershipUsageService:
         if original.delta != -1:
             raise VisitCompensationNotAllowedError(usage_id)
 
-        booking, membership = await self._lock_booking(original.booking_id, admin_id=actor_id)
+        booking, membership, _ = await self._lock_booking(original.booking_id, admin_id=actor_id)
         debit = await usage.get_by_id_for_update(usage_id)
         if debit is None:
             raise MembershipUsageNotFoundError(usage_id)
@@ -130,7 +148,7 @@ class MembershipUsageService:
 
     async def _lock_booking(
         self, booking_id: UUID, *, admin_id: UUID | None = None,
-    ) -> tuple[ClassBooking, Membership]:
+    ) -> tuple[ClassBooking, Membership, ClassSession]:
         usage = self._usage
         users, memberships = self.uow.users, self.uow.memberships
         assert users is not None and memberships is not None
@@ -146,7 +164,8 @@ class MembershipUsageService:
                 raise MembershipAccessDeniedError(user_id)
             if user is None:
                 raise MembershipUsageConflictError(booking_id)
-        if not await usage.lock_class_session(session_id):
+        class_session = await usage.get_class_session_for_update(session_id)
+        if class_session is None:
             raise MembershipUsageConflictError(booking_id)
         membership = await memberships.get_by_id_for_update(membership_id)
         if membership is None:
@@ -159,4 +178,4 @@ class MembershipUsageService:
             or membership.user_id != owner_id
         ):
             raise MembershipUsageConflictError(booking_id)
-        return booking, membership
+        return booking, membership, class_session

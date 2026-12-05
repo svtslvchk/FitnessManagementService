@@ -63,7 +63,7 @@ async def seed_plan(*, active=True, price=Decimal("4099.25")):
 
 async def seed_membership(
     user_id, plan_id, *, status="active", remaining=12, starts_at=None, expires_at=None,
-    freeze=None, payment=False,
+    freeze=None, payment=False, visit_limit=12,
 ):
     now = datetime.now(UTC)
     async with database_owner() as engine:
@@ -71,7 +71,7 @@ async def seed_membership(
         async with UnitOfWork(factory) as uow:
             membership = await uow.memberships.create(Membership(
                 user_id=user_id, plan_id=plan_id, purchased_price=Decimal("4099.25"),
-                purchased_duration_days=30, purchased_visit_limit=12,
+                purchased_duration_days=30, purchased_visit_limit=visit_limit,
                 purchased_freeze_days_limit=7, visits_left=remaining,
                 starts_at=starts_at if starts_at is not None else now - timedelta(days=1),
                 expires_at=expires_at if expires_at is not None else now + timedelta(days=29),

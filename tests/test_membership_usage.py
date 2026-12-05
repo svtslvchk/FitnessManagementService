@@ -13,6 +13,7 @@ from app.exceptions.membership import MembershipAccessDeniedError, MembershipNot
 from app.exceptions.membership_usage import (
     InsufficientVisitsError,
     MembershipReactivationConflictError,
+    MembershipVisitBalanceIntegrityError,
     VisitAlreadyCompensatedError,
     VisitWriteOffNotAllowedError,
 )
@@ -38,6 +39,7 @@ async def test_usage_balance_counts_only_booked_and_requires_membership():
     now = datetime.now(UTC)
     await seed_booking(case, now + timedelta(hours=2))
     await seed_booking(case, now - timedelta(hours=2), status="no_show")
+    await seed_booking(await seed_case(), now + timedelta(hours=2))
     async with UnitOfWork(session_factory) as uow:
         assert uow.membership_usage.session is uow.memberships.session is uow.session
         assert await uow.membership_usage.count_booked(case.membership) == 1
@@ -52,17 +54,35 @@ async def test_usage_balance_counts_only_booked_and_requires_membership():
     assert uow.membership_usage is None
 
 
+async def test_usage_balance_rejects_reservations_greater_than_the_remaining_balance():
+    case = await seed_case(remaining=1, visit_limit=1)
+    now = datetime.now(UTC)
+    await seed_booking(case, now + timedelta(hours=1))
+    await seed_booking(case, now + timedelta(hours=2))
+    async with UnitOfWork(session_factory) as uow:
+        usage = MembershipUsageService(uow)
+        with pytest.raises(MembershipVisitBalanceIntegrityError) as error:
+            await usage.get_balance(case.membership)
+        assert error.value.membership_id == case.membership
+        assert error.value.visits_left == 1 and error.value.reserved_visits == 2
+        with pytest.raises(MembershipVisitBalanceIntegrityError):
+            await usage.get_available_visits(case.membership)
+
+
 async def test_check_in_and_debit_roll_back_with_supplied_uow():
-    case = await seed_case()
+    case = await seed_case(remaining=1, visit_limit=1)
     booking_id = await seed_booking(case, datetime.now(UTC))
     with pytest.raises(VisitWriteOffNotAllowedError):
         async with owner_uow() as uow:
             await MembershipUsageService(uow).write_off_visit(booking_id)
     async with owner_uow() as uow:
         usage = MembershipUsageService(uow)
+        assert (await usage.get_balance(case.membership)).model_dump() == {
+            "visits_left": 1, "reserved_visits": 1, "available_visits": 0,
+        }
         _, session_id, _ = await uow.membership_usage.get_booking_references(booking_id)
         await uow.users.get_by_id_for_update(case.buyer)
-        await uow.membership_usage.lock_class_session(session_id)
+        assert await uow.membership_usage.lock_class_session(session_id)
         await uow.memberships.get_by_id_for_update(case.membership)
         booking = await uow.membership_usage.get_booking_for_update(booking_id)
         booking.status = "attended"
@@ -70,16 +90,92 @@ async def test_check_in_and_debit_roll_back_with_supplied_uow():
         await uow.session.flush()
         debit = await usage.write_off_visit(booking_id)
         assert debit.reason == "check_in" and debit.delta == -1
-        assert (await usage.get_balance(case.membership)).visits_left == 11
+        assert (await usage.get_balance(case.membership)).model_dump() == {
+            "visits_left": 0, "reserved_visits": 0, "available_visits": 0,
+        }
+        assert (await uow.memberships.get_by_id(case.membership)).status == "exhausted"
         assert (await usage.write_off_visit(booking_id)).id == debit.id
         async with UnitOfWork(session_factory) as observer:
-            assert (await MembershipUsageService(observer).get_balance(case.membership)).visits_left == 12
+            assert (await MembershipUsageService(observer).get_balance(case.membership)).visits_left == 1
             assert await observer.membership_usage.get_by_id(debit.id) is None
     async with owner_uow() as uow:
         assert await uow.membership_usage.get_by_id(debit.id) is None
         assert not await uow.membership_usage.has_visit(booking_id)
         booking = await uow.membership_usage.get_booking_for_update(booking_id)
         assert booking.status == "booked"
+        membership = await uow.memberships.get_by_id(case.membership)
+        assert membership.visits_left == 1 and membership.status == "active"
+
+
+async def test_expired_membership_can_settle_its_last_booking_from_the_valid_period():
+    now = datetime.now(UTC)
+    starts_at = now - timedelta(days=1, hours=1)
+    case = await seed_case(
+        remaining=1, visit_limit=1, status="expired",
+        starts_at=starts_at, expires_at=now - timedelta(days=1),
+    )
+    booking_id = await seed_booking(case, starts_at)
+    async with owner_uow() as uow:
+        usage = MembershipUsageService(uow)
+        assert await usage.get_available_visits(case.membership) == 0
+        _, session_id, _ = await uow.membership_usage.get_booking_references(booking_id)
+        await uow.users.get_by_id_for_update(case.buyer)
+        await uow.membership_usage.lock_class_session(session_id)
+        await uow.memberships.get_by_id_for_update(case.membership)
+        booking = await uow.membership_usage.get_booking_for_update(booking_id)
+        booking.status = "no_show"
+        await uow.session.flush()
+        debit = await usage.write_off_visit(booking_id)
+        assert debit.reason == "no_show" and debit.delta == -1
+        await uow.commit()
+
+    async with owner_uow() as uow:
+        usage = MembershipUsageService(uow)
+        assert await usage.write_off_visit(booking_id) == debit
+        membership = await uow.memberships.get_by_id(case.membership)
+        assert membership.visits_left == 0 and membership.status == "expired"
+        assert await usage.get_usage_history(case.membership) == [debit]
+
+        booking = await uow.membership_usage.get_booking_for_update(booking_id)
+        booking.status = "attended"
+        uow.session.add(Visit(booking_id=booking_id, checked_in_by=case.admin, checked_in_at=starts_at))
+        await uow.session.flush()
+        with pytest.raises(VisitWriteOffNotAllowedError):
+            await usage.write_off_visit(booking_id)
+        assert await usage.get_usage_history(case.membership) == [debit]
+
+
+@pytest.mark.parametrize("condition", [
+    "before_period", "at_expiry", "during_freeze", "cancelled_membership",
+    "cancelled_session", "early_no_show", "early_check_in",
+])
+async def test_write_off_rejects_invalid_lifecycle_or_session_time(condition):
+    now = datetime.now(UTC)
+    starts_at = now + timedelta(hours=1) if condition == "early_no_show" else now - timedelta(hours=2)
+    properties = {
+        "before_period": {"starts_at": starts_at + timedelta(microseconds=1)},
+        "at_expiry": {"expires_at": starts_at},
+        "during_freeze": {"freeze": starts_at, "status": "frozen"},
+        "cancelled_membership": {"status": "cancelled"},
+    }
+    case = await seed_case(**properties.get(condition, {}))
+    status = "attended" if condition == "early_check_in" else "no_show"
+    booking_id = await seed_booking(case, starts_at, status=status)
+    async with owner_uow() as uow:
+        if condition == "cancelled_session":
+            _, session_id, _ = await uow.membership_usage.get_booking_references(booking_id)
+            await uow.session.execute(text(
+                "UPDATE public.class_sessions SET status = 'cancelled' WHERE id = :id"
+            ), {"id": session_id})
+        if condition == "early_check_in":
+            uow.session.add(Visit(
+                booking_id=booking_id, checked_in_by=case.admin,
+                checked_in_at=starts_at - timedelta(minutes=16),
+            ))
+            await uow.session.flush()
+        with pytest.raises(VisitWriteOffNotAllowedError):
+            await MembershipUsageService(uow).write_off_visit(booking_id)
+        assert await uow.membership_usage.get_debit_by_booking_id(booking_id) is None
         assert (await uow.memberships.get_by_id(case.membership)).visits_left == 12
 
 
@@ -144,7 +240,7 @@ async def test_compensation_cannot_reactivate_a_second_live_membership():
 
 async def test_concurrent_write_off_is_idempotent():
     case = await seed_case()
-    booking_id = await seed_booking(case, datetime.now(UTC) - timedelta(days=1), status="no_show")
+    booking_id = await seed_booking(case, datetime.now(UTC) - timedelta(hours=2), status="no_show")
     barrier = asyncio.Barrier(2)
     pids = set()
 

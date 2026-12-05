@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import exists, select
@@ -72,9 +73,13 @@ class MembershipUsageRepository:
         return (row[0], row[1], row[2]) if row is not None else None
 
     async def lock_class_session(self, session_id: UUID) -> bool:
+        return await self.get_class_session_for_update(session_id) is not None
+
+    async def get_class_session_for_update(self, session_id: UUID) -> ClassSession | None:
         return await self.session.scalar(
-            select(ClassSession.id).where(ClassSession.id == session_id).with_for_update()
-        ) is not None
+            select(ClassSession).options(raiseload("*")).where(ClassSession.id == session_id)
+            .with_for_update().execution_options(populate_existing=True)
+        )
 
     async def get_booking_for_update(self, booking_id: UUID) -> ClassBooking | None:
         return await self.session.scalar(
@@ -86,6 +91,9 @@ class MembershipUsageRepository:
         return bool(await self.session.scalar(
             select(exists().where(Visit.booking_id == booking_id))
         ))
+
+    async def get_checked_in_at(self, booking_id: UUID) -> datetime | None:
+        return await self.session.scalar(select(Visit.checked_in_at).where(Visit.booking_id == booking_id))
 
     async def create_debit(
         self, *, membership_id: UUID, booking_id: UUID, reason: DebitReason,

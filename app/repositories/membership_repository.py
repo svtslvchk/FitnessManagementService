@@ -26,6 +26,12 @@ def _effective_status(as_of: datetime) -> ColumnElement[str]:
     )
 
 
+def _is_in_period(as_of: datetime) -> ColumnElement[bool]:
+    return func.public.membership_is_in_period(
+        Membership.__table__.table_valued(), as_of, type_=Boolean
+    )
+
+
 def _filters(
     *,
     as_of: datetime,
@@ -94,6 +100,13 @@ class MembershipRepository:
             select(usable).select_from(Membership).where(Membership.id == membership_id)
         ))
 
+    async def covers_visit_at(self, membership_id: UUID, *, starts_at: datetime) -> bool:
+        # A previous class can still be settled after expiry. Its balance is checked separately.
+        return bool(await self.session.scalar(
+            select(_is_in_period(starts_at) & _effective_status(starts_at).in_(("active", "exhausted")))
+            .select_from(Membership).where(Membership.id == membership_id)
+        ))
+
     async def get_live_by_user_id(
         self, user_id: UUID, *, as_of: datetime
     ) -> MembershipWithStatus | None:
@@ -103,9 +116,7 @@ class MembershipRepository:
             .where(
                 Membership.user_id == user_id,
                 Membership.status.in_(_LIVE_STATUSES),
-                func.public.membership_is_in_period(
-                    Membership.__table__.table_valued(), as_of, type_=Boolean
-                ),
+                _is_in_period(as_of),
                 status.in_(_LIVE_STATUSES),
             )
         )
