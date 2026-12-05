@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.jwt import create_access_token, decode_access_token
-from app.dependencies.auth import get_auth_service
+from app.dependencies.auth import get_auth_service, get_current_user
 from app.dependencies.user import get_user_service
 from app.exceptions.auth import InactiveUserError, InvalidCredentialsError
 from app.main import app
@@ -118,6 +118,72 @@ def test_login_errors_have_expected_status_and_headers():
             ).status_code == 403
     finally:
         app.dependency_overrides.clear()
+
+
+_VALIDATION_MARKER = "FixtureSensitiveMarker123!"
+
+
+@pytest.mark.parametrize(("path", "request_options", "location", "error_type", "secret"), [
+    (
+        "/api/v1/auth/register",
+        {"json": {"email": "missing-name@example.com", "password": _VALIDATION_MARKER}},
+        ["body", "full_name"], "missing", _VALIDATION_MARKER,
+    ),
+    (
+        "/api/v1/auth/register",
+        {"json": {"full_name": "Example", "email": "invalid", "password": _VALIDATION_MARKER}},
+        ["body", "email"], "value_error", _VALIDATION_MARKER,
+    ),
+    (
+        "/api/v1/auth/register",
+        {"json": {"full_name": "Example", "email": "example@example.com", "password": "xZ9!"}},
+        ["body", "password"], "string_too_short", "xZ9!",
+    ),
+    (
+        "/api/v1/auth/register",
+        {"json": {
+            "full_name": "Example", "email": "example@example.com",
+            "password": _VALIDATION_MARKER, "FixturePrivateKey": {"token": _VALIDATION_MARKER},
+        }},
+        ["body", "<extra>"], "extra_forbidden", "FixturePrivateKey",
+    ),
+    (
+        "/api/v1/users/trainers",
+        {"json": {"email": "trainer@example.com", "password": _VALIDATION_MARKER}},
+        ["body", "full_name"], "missing", _VALIDATION_MARKER,
+    ),
+    (
+        "/api/v1/auth/login",
+        {"data": {"grant_type": _VALIDATION_MARKER, "username": "login@example.com", "password": "test"}},
+        ["body", "grant_type"], "string_pattern_mismatch", _VALIDATION_MARKER,
+    ),
+    (
+        "/api/v1/auth/register",
+        {"headers": {"Content-Type": "application/json"}, "content": '{"password":"' + _VALIDATION_MARKER},
+        None, "json_invalid", _VALIDATION_MARKER,
+    ),
+])
+def test_request_validation_does_not_expose_secrets(
+    path, request_options, location, error_type, secret, caplog, monkeypatch,
+):
+    user = make_user()
+    user.role = "admin"
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    with TestClient(app) as client:
+        response = client.post(path, **request_options)
+    assert response.status_code == 422
+    detail, = response.json()["detail"]
+    assert set(detail) == {"type", "loc", "msg"}
+    assert detail["type"] == error_type
+    if location is None:
+        assert detail["loc"][0] == "body"
+    else:
+        assert detail["loc"] == location
+    if error_type == "missing":
+        assert detail["msg"] == "Field required"
+    for marker in (secret, _VALIDATION_MARKER):
+        assert marker not in response.text
+        assert marker not in caplog.text
 
 
 @pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="Dedicated test PostgreSQL is not configured")

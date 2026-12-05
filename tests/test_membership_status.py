@@ -3,13 +3,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.commands.sync_membership_statuses import sync_membership_statuses
 from app.db.session import session_factory
 from app.db.uow import UnitOfWork
 from app.schemas.membership import MembershipPurchaseSchema
 from tests.lifecycle_cases import lifecycle_service, seed_case
-from tests.membership_cases import require_purchase_function, requires_database
+from tests.membership_cases import require_purchase_function, requires_database, seed_membership
 
 
 pytestmark = [requires_database, pytest.mark.asyncio]
@@ -50,6 +51,23 @@ async def test_runtime_lifecycle_privileges_do_not_allow_direct_writes():
             assert await uow.session.scalar(text(
                 "SELECT has_function_privilege(:signature, 'EXECUTE')"
             ), {"signature": f"public.{signature}"})
+
+
+async def test_sync_preserves_future_membership_reservation_until_starts_at():
+    starts = datetime.now(UTC) + timedelta(days=1)
+    future = await seed_case(
+        starts_at=starts, expires_at=starts + timedelta(days=30), remaining=0
+    )
+    await sync_membership_statuses(os.environ["DATABASE_URL"], batch_size=1)
+    async with UnitOfWork(session_factory) as uow:
+        actual = await uow.memberships.get_by_id(future.membership)
+        assert actual.status == "active"
+        assert await uow.memberships.get_effective_status(future.membership, as_of=starts) == "exhausted"
+        assert not await uow.memberships.is_usable_at(future.membership, as_of=starts)
+    with pytest.raises(IntegrityError) as conflict:
+        await seed_membership(future.buyer, future.plan)
+    assert conflict.value.orig.sqlstate == "23505"
+    assert conflict.value.orig.__cause__.constraint_name == "ux_memberships_one_live_per_user"
 
 
 async def test_purchase_succeeds_after_previous_membership_is_synchronized():

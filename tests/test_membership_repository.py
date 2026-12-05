@@ -45,6 +45,7 @@ async def test_effective_status_uses_half_open_intervals_without_writing(
     )
     async with UnitOfWork(session_factory) as uow:
         assert await uow.memberships.get_effective_status(membership_id, as_of=now) == expected
+        assert await uow.memberships.is_usable_at(membership_id, as_of=now) == (expected == "active")
         live = await uow.memberships.get_live_by_user_id(user_id, as_of=now)
         if expected in ("active", "frozen"):
             assert live is not None and live[0].id == membership_id and live[1] == expected
@@ -52,6 +53,29 @@ async def test_effective_status_uses_half_open_intervals_without_writing(
             assert live is None
         assert await uow.memberships.count_by_user_id(user_id, as_of=now, status=expected) == 1
         assert (await uow.memberships.get_by_id(membership_id)).status == stored
+
+
+async def test_membership_is_usable_only_in_its_half_open_validity_period():
+    starts = datetime.now(UTC) + timedelta(days=1)
+    expires = starts + timedelta(days=1)
+    user_id, plan_id = await seed_user(), await seed_plan()
+    membership_id, _ = await seed_membership(
+        user_id, plan_id, starts_at=starts, expires_at=expires
+    )
+    one_tick = timedelta(microseconds=1)
+    async with UnitOfWork(session_factory) as uow:
+        for at, usable, expected_status in (
+            (starts - one_tick, False, "active"),
+            (starts, True, "active"),
+            (expires - one_tick, True, "active"),
+            (expires, False, "expired"),
+            (expires + one_tick, False, "expired"),
+        ):
+            assert await uow.memberships.is_usable_at(membership_id, as_of=at) == usable
+            assert await uow.memberships.get_effective_status(membership_id, as_of=at) == expected_status
+            live = await uow.memberships.get_live_by_user_id(user_id, as_of=at)
+            assert (live is not None) == usable
+        assert (await uow.memberships.get_by_id(membership_id)).status == "active"
 
 
 async def test_status_sync_participates_in_callers_transaction():

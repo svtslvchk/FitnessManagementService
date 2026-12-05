@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, String, func, select, text, tuple_
+from sqlalchemy import Boolean, ColumnElement, String, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
@@ -82,6 +82,14 @@ class MembershipRepository:
         )
         return cast(MembershipStatus | None, result)
 
+    async def is_usable_at(self, membership_id: UUID, *, as_of: datetime) -> bool:
+        usable = func.public.membership_is_usable_at(
+            Membership.__table__.table_valued(), as_of, type_=Boolean
+        )
+        return bool(await self.session.scalar(
+            select(usable).select_from(Membership).where(Membership.id == membership_id)
+        ))
+
     async def get_live_by_user_id(
         self, user_id: UUID, *, as_of: datetime
     ) -> MembershipWithStatus | None:
@@ -91,7 +99,9 @@ class MembershipRepository:
             .where(
                 Membership.user_id == user_id,
                 Membership.status.in_(_LIVE_STATUSES),
-                Membership.starts_at <= as_of,
+                func.public.membership_is_in_period(
+                    Membership.__table__.table_valued(), as_of, type_=Boolean
+                ),
                 status.in_(_LIVE_STATUSES),
             )
         )
