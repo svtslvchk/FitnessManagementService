@@ -6,6 +6,7 @@ from app.repositories.membership_repository import MembershipRepository
 from app.repositories.payment_repository import PaymentRepository
 from app.repositories.plan_price_history_repository import PlanPriceHistoryRepository
 from app.repositories.user import UserRepository
+from app.repositories.room_repository import RoomRepository
 
 
 class UnitOfWork:
@@ -20,6 +21,7 @@ class UnitOfWork:
         self.memberships: MembershipRepository | None = None
         self.membership_freezes: MembershipFreezeRepository | None = None
         self.payments: PaymentRepository | None = None
+        self.rooms: RoomRepository | None = None
 
     async def __aenter__(self) -> "UnitOfWork":
         self.session = self.session_factory()
@@ -29,6 +31,7 @@ class UnitOfWork:
         self.memberships = MembershipRepository(self.session)
         self.membership_freezes = MembershipFreezeRepository(self.session)
         self.payments = PaymentRepository(self.session)
+        self.rooms = RoomRepository(self.session)
         return self
 
     async def __aexit__(self, exc_type, exc_value, traceback) -> None:
@@ -46,6 +49,7 @@ class UnitOfWork:
             self.memberships = None
             self.membership_freezes = None
             self.payments = None
+            self.rooms = None
 
     async def commit(self) -> None:
         if self.session is None:
