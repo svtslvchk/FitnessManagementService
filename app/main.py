@@ -17,6 +17,7 @@ from app.routers.class_type import router as class_type_router
 from app.routers.trainer import router as trainer_router
 from app.routers.trainer_specialization import router as trainer_specialization_router
 from app.routers.class_session import router as class_session_router
+from app.routers.class_booking import router as class_booking_router
 
 
 @asynccontextmanager
@@ -42,6 +43,7 @@ app.include_router(class_type_router, prefix="/api/v1")
 app.include_router(trainer_router, prefix="/api/v1")
 app.include_router(trainer_specialization_router, prefix="/api/v1")
 app.include_router(class_session_router, prefix="/api/v1")
+app.include_router(class_booking_router, prefix="/api/v1")
 
 
 @app.get("/health")
