@@ -10,6 +10,7 @@ from app.repositories.room_repository import RoomRepository
 from app.repositories.class_type_repository import ClassTypeRepository
 from app.repositories.trainer_repository import TrainerRepository
 from app.repositories.trainer_specialization_repository import TrainerSpecializationRepository
+from app.repositories.class_session_repository import ClassSessionRepository
 
 
 class UnitOfWork:
@@ -28,6 +29,7 @@ class UnitOfWork:
         self.class_types: ClassTypeRepository | None = None
         self.trainers: TrainerRepository | None = None
         self.trainer_specializations: TrainerSpecializationRepository | None = None
+        self.class_sessions: ClassSessionRepository | None = None
 
     async def __aenter__(self) -> "UnitOfWork":
         self.session = self.session_factory()
@@ -41,6 +43,7 @@ class UnitOfWork:
         self.class_types = ClassTypeRepository(self.session)
         self.trainers = TrainerRepository(self.session)
         self.trainer_specializations = TrainerSpecializationRepository(self.session)
+        self.class_sessions = ClassSessionRepository(self.session)
         return self
 
     async def __aexit__(self, exc_type, exc_value, traceback) -> None:
@@ -62,6 +65,7 @@ class UnitOfWork:
             self.class_types = None
             self.trainers = None
             self.trainer_specializations = None
+            self.class_sessions = None
 
     async def commit(self) -> None:
         if self.session is None:

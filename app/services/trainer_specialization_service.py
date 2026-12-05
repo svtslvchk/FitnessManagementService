@@ -135,7 +135,9 @@ class TrainerSpecializationService:
                 if await uow.trainers.get_by_id_for_update(trainer_id) is None:
                     raise TrainerNotFoundError(trainer_id)
                 repo = uow.trainer_specializations
-                link = await repo.get_by_pair(trainer_id, class_type_id, for_update=True)
+                # User/trainer rows are already locked. Avoid FOR UPDATE on the
+                # link: fitness_app has DELETE but not UPDATE privileges here.
+                link = await repo.get_by_pair(trainer_id, class_type_id)
                 if link is None:
                     raise TrainerSpecializationNotFoundError((trainer_id, class_type_id))
                 await repo.delete(link)
