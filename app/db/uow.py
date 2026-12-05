@@ -8,6 +8,7 @@ from app.repositories.plan_price_history_repository import PlanPriceHistoryRepos
 from app.repositories.user import UserRepository
 from app.repositories.room_repository import RoomRepository
 from app.repositories.class_type_repository import ClassTypeRepository
+from app.repositories.trainer_repository import TrainerRepository
 
 
 class UnitOfWork:
@@ -24,6 +25,7 @@ class UnitOfWork:
         self.payments: PaymentRepository | None = None
         self.rooms: RoomRepository | None = None
         self.class_types: ClassTypeRepository | None = None
+        self.trainers: TrainerRepository | None = None
 
     async def __aenter__(self) -> "UnitOfWork":
         self.session = self.session_factory()
@@ -35,6 +37,7 @@ class UnitOfWork:
         self.payments = PaymentRepository(self.session)
         self.rooms = RoomRepository(self.session)
         self.class_types = ClassTypeRepository(self.session)
+        self.trainers = TrainerRepository(self.session)
         return self
 
     async def __aexit__(self, exc_type, exc_value, traceback) -> None:
@@ -54,6 +57,7 @@ class UnitOfWork:
             self.payments = None
             self.rooms = None
             self.class_types = None
+            self.trainers = None
 
     async def commit(self) -> None:
         if self.session is None:

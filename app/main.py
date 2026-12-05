@@ -14,6 +14,7 @@ from app.routers.user import router as user_router
 from app.routers.user import users_router
 from app.routers.room import router as room_router
 from app.routers.class_type import router as class_type_router
+from app.routers.trainer import router as trainer_router
 
 
 @asynccontextmanager
@@ -36,6 +37,7 @@ app.include_router(membership_router, prefix="/api/v1")
 app.include_router(payment_router, prefix="/api/v1")
 app.include_router(room_router, prefix="/api/v1")
 app.include_router(class_type_router, prefix="/api/v1")
+app.include_router(trainer_router, prefix="/api/v1")
 
 
 @app.get("/health")
