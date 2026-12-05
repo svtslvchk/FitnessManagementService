@@ -2,9 +2,9 @@ from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import Boolean, ColumnElement, String, func, select, text, tuple_
+from sqlalchemy import BigInteger, Boolean, ColumnElement, String, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import raiseload
+from sqlalchemy.orm import InstrumentedAttribute, raiseload
 
 from app.exceptions.membership import MembershipPurchaseUnavailableError
 from app.models import Membership
@@ -14,6 +14,10 @@ from app.schemas.payment import PaymentMethod
 
 _LIVE_STATUSES = ("active", "frozen")
 MembershipWithStatus = tuple[Membership, MembershipStatus]
+
+
+def booked_visits_count(membership_id: UUID | InstrumentedAttribute[UUID]) -> ColumnElement[int]:
+    return func.public.count_membership_bookings(membership_id, type_=BigInteger)
 
 
 def _effective_status(as_of: datetime) -> ColumnElement[str]:
@@ -208,7 +212,7 @@ class MembershipRepository:
 
     async def count_booked(self, membership_id: UUID) -> int:
         result = await self.session.execute(
-            select(func.public.count_membership_bookings(membership_id))
+            select(booked_visits_count(membership_id))
         )
         return result.scalar_one()
 
