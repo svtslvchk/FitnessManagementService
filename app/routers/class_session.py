@@ -9,6 +9,9 @@ from pydantic import AwareDatetime
 
 from app.dependencies.auth import get_current_user, require_roles
 from app.dependencies.class_session import get_class_session_service
+from app.dependencies.class_booking import get_class_booking_service
+from app.exceptions.class_booking import BookingRetryError
+from app.services.class_booking_service import ClassBookingService
 from app.exceptions.class_session import (
     ClassSessionNotFoundError, SessionCapacityError, SessionHasBookingsError,
     SessionInvalidScheduleError, SessionOverlapError, SessionStatusConflictError,
@@ -24,6 +27,7 @@ from app.services.class_session_service import ClassSessionService
 router = APIRouter(prefix="/class-sessions", tags=["class-sessions"])
 require_admin = require_roles("admin")
 ServiceDep = Annotated[ClassSessionService, Depends(get_class_session_service)]
+BookingsDep = Annotated[ClassBookingService, Depends(get_class_booking_service)]
 PageLimit = Annotated[int, Query(ge=1, le=100)]
 PageOffset = Annotated[int, Query(ge=0, le=2_147_483_647)]
 PositiveId = Annotated[int, Query(ge=1, le=9_223_372_036_854_775_807)]
@@ -117,8 +121,11 @@ async def update_class_session(
     "/{session_id}/cancel", response_model=ClassSessionReadSchema,
     dependencies=[Depends(require_admin)],
 )
-async def cancel_class_session(session_id: UUID, service: ServiceDep) -> ClassSessionReadSchema:
+async def cancel_class_session(session_id: UUID, service: BookingsDep) -> ClassSessionReadSchema:
+    """Cancel the session and its active bookings in the same DB transaction."""
     try:
-        return await service.cancel_session(session_id)
+        return await service.cancel_session_by_club(session_id)
+    except BookingRetryError as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
     except _HANDLED as error:
         raise _to_http(error) from error
