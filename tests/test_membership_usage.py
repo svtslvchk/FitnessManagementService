@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -14,13 +15,13 @@ from app.exceptions.membership_usage import (
     InsufficientVisitsError,
     MembershipReactivationConflictError,
     MembershipVisitBalanceIntegrityError,
-    VisitAlreadyCompensatedError,
     VisitWriteOffNotAllowedError,
 )
+from app.main import app
 from app.models import Visit
 from app.services.membership_usage_service import MembershipUsageService
 from tests.lifecycle_cases import seed_booking, seed_case
-from tests.membership_cases import database_owner, requires_database, seed_membership
+from tests.membership_cases import database_owner, headers_for, requires_database, seed_membership, seed_user
 
 
 pytestmark = [requires_database, pytest.mark.asyncio]
@@ -67,6 +68,12 @@ async def test_usage_balance_rejects_reservations_greater_than_the_remaining_bal
         assert error.value.visits_left == 1 and error.value.reserved_visits == 2
         with pytest.raises(MembershipVisitBalanceIntegrityError):
             await usage.get_available_visits(case.membership)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(
+            f"/api/v1/memberships/{case.membership}/balance", headers=headers_for(case.buyer),
+        )
+        assert response.status_code == 500
+        assert response.json() == {"detail": "Membership usage data integrity violation"}
 
 
 async def test_check_in_and_debit_roll_back_with_supplied_uow():
@@ -202,18 +209,20 @@ async def test_no_show_respects_reserved_visits_then_compensation_restores_balan
         assert (await uow.memberships.get_by_id(case.membership)).status == "exhausted"
         await uow.commit()
     with pytest.raises(MembershipAccessDeniedError):
-        async with owner_uow() as uow:
+        async with UnitOfWork(session_factory) as uow:
             await MembershipUsageService(uow).compensate_visit(debit.id, case.buyer)
-    async with owner_uow() as uow:
+    async with UnitOfWork(session_factory) as uow:
         usage = MembershipUsageService(uow)
+        membership = await uow.memberships.get_by_id(case.membership)
+        assert membership.status == "exhausted"
         credit = await usage.compensate_visit(debit.id, case.admin)
         assert credit.delta == 1 and credit.compensates_usage_id == debit.id
         assert credit.membership_id == debit.membership_id and credit.booking_id == debit.booking_id
+        assert membership.status == "active" and membership.visits_left == 1
         await uow.commit()
-    async with owner_uow() as uow:
+    async with UnitOfWork(session_factory) as uow:
         usage = MembershipUsageService(uow)
-        with pytest.raises(VisitAlreadyCompensatedError):
-            await usage.compensate_visit(debit.id, case.admin)
+        assert await usage.compensate_visit(debit.id, case.admin) == credit
         assert (await usage.get_balance(case.membership)).visits_left == 1
         assert (await uow.memberships.get_by_id(case.membership)).status == "active"
         assert (await uow.membership_usage.get_compensation_by_debit_id(debit.id)).id == credit.id
@@ -229,13 +238,17 @@ async def test_compensation_cannot_reactivate_a_second_live_membership():
         await uow.commit()
     other, _ = await seed_membership(case.buyer, case.plan)
     with pytest.raises(MembershipReactivationConflictError):
-        async with owner_uow() as uow:
+        async with UnitOfWork(session_factory) as uow:
             await MembershipUsageService(uow).compensate_visit(debit.id, case.admin)
     async with UnitOfWork(session_factory) as uow:
         original = await uow.memberships.get_by_id(case.membership)
         assert original.status == "exhausted" and original.visits_left == 0
         assert (await uow.memberships.get_by_id(other)).status == "active"
         assert await uow.membership_usage.get_compensation_by_debit_id(debit.id) is None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(f"/api/v1/membership-usage/{debit.id}/compensate", headers=headers_for(case.admin))
+        assert response.status_code == 409
+        assert response.json() == {"detail": "A live membership already exists"}
 
 
 async def test_concurrent_write_off_is_idempotent():
@@ -258,3 +271,100 @@ async def test_concurrent_write_off_is_idempotent():
         usage = MembershipUsageService(uow)
         assert len(await usage.get_usage_history(case.membership)) == 1
         assert (await usage.get_balance(case.membership)).visits_left == 11
+
+
+async def test_usage_api_enforces_ownership_and_compensates_once_with_audit():
+    case = await seed_case(remaining=1, visit_limit=1)
+    starts_at = datetime.now(UTC) - timedelta(hours=2)
+    booking_id = await seed_booking(case, starts_at, status="attended")
+    async with owner_uow() as uow:
+        uow.session.add(Visit(booking_id=booking_id, checked_in_by=case.admin, checked_in_at=starts_at))
+        await uow.session.flush()
+        debit = await MembershipUsageService(uow).write_off_visit(booking_id)
+        await uow.commit()
+
+    buyer, admin = map(headers_for, (case.buyer, case.admin))
+    other, trainer = headers_for(await seed_user()), headers_for(await seed_user("trainer"))
+    membership_path = f"/api/v1/memberships/{case.membership}"
+    debit_path = f"/api/v1/membership-usage/{debit.id}/compensate"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        paths = (await client.get("/openapi.json")).json()["paths"]
+        assert "get" in paths["/api/v1/memberships/{membership_id}/balance"]
+        assert "get" in paths["/api/v1/memberships/{membership_id}/usage"]
+        assert "requestBody" in paths["/api/v1/membership-usage/{usage_id}/compensate"]["post"]
+        for resource in ("balance", "usage"):
+            url = f"{membership_path}/{resource}"
+            assert (await client.get(url)).status_code == 401
+            assert (await client.get(url, headers=other)).status_code == 403
+            assert (await client.get(url, headers=trainer)).status_code == 403
+            assert (await client.get(url, headers=buyer)).status_code == 200
+            assert (await client.get(url, headers=admin)).status_code == 200
+            assert (await client.get(f"/api/v1/memberships/{uuid4()}/{resource}", headers=admin)).status_code == 404
+        before = (await client.get(membership_path, headers=buyer)).json()
+        assert before["status"] == "exhausted" and before["visits_left"] == 0
+        assert (await client.get(f"{membership_path}/usage?limit=0", headers=buyer)).status_code == 422
+        assert (await client.post(debit_path)).status_code == 401
+        assert (await client.post(debit_path, headers=buyer, json={})).status_code == 403
+        assert (await client.post(debit_path, headers=admin, json={"actor_id": str(case.buyer)})).status_code == 422
+        assert (await client.post(f"/api/v1/membership-usage/{uuid4()}/compensate", headers=admin)).status_code == 404
+
+        first, replay = await asyncio.wait_for(asyncio.gather(
+            client.post(debit_path, headers=admin, json={}), client.post(debit_path, headers=admin),
+        ), timeout=10)
+        assert first.status_code == replay.status_code == 200
+        credit = first.json()
+        assert credit == replay.json()
+        assert credit["reason"] == "admin_correction" and credit["delta"] == 1
+        assert credit["membership_id"] == str(case.membership) and credit["booking_id"] == str(booking_id)
+        assert credit["compensates_usage_id"] == str(debit.id)
+        credit_path = f"/api/v1/membership-usage/{credit['id']}/compensate"
+        assert (await client.post(credit_path, headers=admin)).status_code == 409
+        after = (await client.get(membership_path, headers=buyer)).json()
+        assert after["status"] == "active" and after["expires_at"] == before["expires_at"]
+        assert (await client.get(f"{membership_path}/balance", headers=buyer)).json() == {
+            "visits_left": 1, "reserved_visits": 0, "available_visits": 1,
+        }
+        assert (await client.get(f"{membership_path}/usage?limit=1", headers=admin)).json() == {
+            "items": [credit], "total": 2, "limit": 1, "offset": 0,
+        }
+        assert (await client.get(f"{membership_path}/usage?limit=1&offset=1", headers=buyer)).json() == {
+            "items": [debit.model_dump(mode="json")], "total": 2, "limit": 1, "offset": 1,
+        }
+        assert (await client.post(f"{membership_path}/refund", headers=admin)).status_code == 409
+        assert (await client.get("/api/v1/payments/me", headers=buyer)).json()["total"] == 1
+
+    async with owner_uow() as uow:
+        result = await uow.session.scalars(text(
+            "SELECT changed_by FROM public.audit_logs WHERE table_name = 'membership_usage' AND record_id = :id"
+        ), {"id": credit["id"]})
+        assert result.all() == [case.admin]
+        assert await uow.membership_usage.get_by_id(debit.id) is not None
+        assert await uow.membership_usage.has_visit(booking_id)
+        assert (await uow.membership_usage.get_booking_for_update(booking_id)).status == "attended"
+
+
+@pytest.mark.parametrize("terminal_status", ["expired", "cancelled"])
+async def test_compensation_does_not_activate_a_terminal_membership(terminal_status):
+    now = datetime.now(UTC)
+    case = await seed_case(remaining=1, visit_limit=1, starts_at=now - timedelta(days=2))
+    booking_id = await seed_booking(case, now - timedelta(days=1), status="no_show")
+    async with owner_uow() as uow:
+        debit = await MembershipUsageService(uow).write_off_visit(booking_id)
+        membership = await uow.memberships.get_by_id(case.membership)
+        membership.status = terminal_status
+        if terminal_status == "expired":
+            membership.expires_at = now - timedelta(hours=1)
+        expires_at = membership.expires_at
+        await uow.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            f"/api/v1/membership-usage/{debit.id}/compensate", headers=headers_for(case.admin),
+        )
+        assert response.status_code == (200 if terminal_status == "expired" else 409)
+    async with UnitOfWork(session_factory) as uow:
+        membership = await uow.memberships.get_by_id(case.membership)
+        assert membership.status == terminal_status and membership.expires_at == expires_at
+        assert membership.visits_left == (1 if terminal_status == "expired" else 0)
+        credit = await uow.membership_usage.get_compensation_by_debit_id(debit.id)
+        assert (credit is not None) == (terminal_status == "expired")

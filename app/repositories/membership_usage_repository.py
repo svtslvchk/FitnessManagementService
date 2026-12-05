@@ -1,11 +1,11 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
-from app.exceptions.membership_usage import VisitCompensationNotAllowedError
+from app.exceptions.membership_usage import MembershipUsageIntegrityError
 from app.models import ClassBooking, ClassSession, Membership, MembershipUsage, Visit
 from app.repositories.membership_repository import booked_visits_count
 from app.schemas.membership_usage import DebitReason
@@ -51,6 +51,11 @@ class MembershipUsageRepository:
             .limit(limit).offset(offset)
         )
         return list(result.all())
+
+    async def count_by_membership_id(self, membership_id: UUID) -> int:
+        return (await self.session.execute(
+            select(func.count(MembershipUsage.id)).where(MembershipUsage.membership_id == membership_id)
+        )).scalar_one()
 
     async def count_booked(self, membership_id: UUID) -> int:
         result = await self.session.execute(select(booked_visits_count(membership_id)))
@@ -105,13 +110,15 @@ class MembershipUsageRepository:
         await self.session.flush()
         return usage
 
-    async def create_compensation(self, debit: MembershipUsage) -> MembershipUsage:
-        if debit.delta != -1:
-            raise VisitCompensationNotAllowedError(debit.id)
-        usage = MembershipUsage(
-            membership_id=debit.membership_id, booking_id=debit.booking_id, delta=1,
-            reason="admin_correction", compensates_usage_id=debit.id,
-        )
-        self.session.add(usage)
+    async def compensate_visit(self, usage_id: UUID, actor_id: UUID) -> MembershipUsage:
         await self.session.flush()
-        return usage
+        credit_id = (await self.session.execute(text(
+            "SELECT public.compensate_membership_visit(:usage_id, :actor_id)"
+        ), {"usage_id": usage_id, "actor_id": actor_id})).scalar_one()
+        credit = await self.get_by_id(credit_id)
+        if credit is None:
+            raise MembershipUsageIntegrityError(credit_id)
+        membership = self.session.identity_map.get(self.session.identity_key(Membership, credit.membership_id))
+        if membership is not None:
+            await self.session.refresh(membership, attribute_names=["visits_left", "status"])
+        return credit

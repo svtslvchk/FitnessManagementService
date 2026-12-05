@@ -25,3 +25,14 @@ class MembershipVisitBalanceSchema(BaseModel):
     visits_left: int
     reserved_visits: int
     available_visits: int
+
+
+class MembershipUsageListSchema(BaseModel):
+    items: list[MembershipUsageReadSchema]
+    total: int
+    limit: int
+    offset: int
+
+
+class MembershipUsageCompensationSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")

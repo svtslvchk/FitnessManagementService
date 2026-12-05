@@ -1,24 +1,46 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.db.uow import UnitOfWork
-from app.exceptions.membership import MembershipAccessDeniedError, MembershipNotFoundError
+from app.exceptions.membership import (
+    MembershipAccessDeniedError,
+    MembershipLifecycleRetryError,
+    MembershipNotFoundError,
+)
 from app.exceptions.membership_usage import (
     InsufficientVisitsError,
     MembershipReactivationConflictError,
     MembershipUsageBookingNotFoundError,
     MembershipUsageConflictError,
+    MembershipUsageIntegrityError,
     MembershipUsageNotFoundError,
     MembershipVisitBalanceIntegrityError,
-    VisitAlreadyCompensatedError,
+    MembershipVisitCreditNotAllowedError,
     VisitCompensationNotAllowedError,
     VisitWriteOffNotAllowedError,
 )
-from app.models import ClassBooking, ClassSession, Membership
+from app.models import ClassBooking, ClassSession, Membership, User
 from app.repositories.membership_usage_repository import MembershipUsageRepository
-from app.schemas.membership_usage import DebitReason, MembershipUsageReadSchema, MembershipVisitBalanceSchema
+from app.schemas.membership_usage import (
+    DebitReason,
+    MembershipUsageListSchema,
+    MembershipUsageReadSchema,
+    MembershipVisitBalanceSchema,
+)
+
+
+_COMPENSATION_ERRORS = {
+    "FM111": MembershipNotFoundError,
+    "FM112": MembershipAccessDeniedError,
+    "FM121": MembershipUsageNotFoundError,
+    "FM122": VisitCompensationNotAllowedError,
+    "FM123": MembershipUsageIntegrityError,
+    "FM124": MembershipVisitCreditNotAllowedError,
+    "40P01": MembershipLifecycleRetryError,
+    "40001": MembershipLifecycleRetryError,
+}
 
 
 class MembershipUsageService:
@@ -31,7 +53,11 @@ class MembershipUsageService:
             raise RuntimeError("Unit of Work is not active")
         return self.uow.membership_usage
 
-    async def get_balance(self, membership_id: UUID) -> MembershipVisitBalanceSchema:
+    async def get_balance(
+        self, membership_id: UUID, *, actor: User | None = None,
+    ) -> MembershipVisitBalanceSchema:
+        if actor is not None:
+            await self._require_membership(membership_id, actor)
         balance = await self._usage.get_balance(membership_id)
         if balance is None:
             raise MembershipNotFoundError(membership_id)
@@ -49,17 +75,34 @@ class MembershipUsageService:
         return (await self.get_balance(membership_id)).available_visits
 
     async def get_usage_history(
-        self, membership_id: UUID, *, limit: int = 20, offset: int = 0,
+        self, membership_id: UUID, *, limit: int = 20, offset: int = 0, actor: User | None = None,
     ) -> list[MembershipUsageReadSchema]:
         usage = self._usage
-        memberships = self.uow.memberships
-        assert memberships is not None
         if not 1 <= limit <= 100 or not 0 <= offset <= 2_147_483_647:
             raise ValueError("Invalid history pagination")
-        if await memberships.get_by_id(membership_id) is None:
-            raise MembershipNotFoundError(membership_id)
+        await self._require_membership(membership_id, actor)
         rows = await usage.get_by_membership_id(membership_id, limit=limit, offset=offset)
         return [MembershipUsageReadSchema.model_validate(row) for row in rows]
+
+    async def get_usage_history_page(
+        self, membership_id: UUID, *, actor: User, limit: int = 20, offset: int = 0,
+    ) -> MembershipUsageListSchema:
+        items = await self.get_usage_history(membership_id, actor=actor, limit=limit, offset=offset)
+        return MembershipUsageListSchema(
+            items=items, total=await self._usage.count_by_membership_id(membership_id),
+            limit=limit, offset=offset,
+        )
+
+    async def _require_membership(self, membership_id: UUID, actor: User | None) -> None:
+        memberships = self.uow.memberships
+        assert memberships is not None
+        membership = await memberships.get_by_id(membership_id)
+        if membership is None:
+            raise MembershipNotFoundError(membership_id)
+        if actor is not None and actor.role != "admin" and (
+            actor.role != "client" or membership.user_id != actor.id
+        ):
+            raise MembershipAccessDeniedError(membership_id)
 
     async def write_off_visit(self, booking_id: UUID) -> MembershipUsageReadSchema:
         usage = self._usage
@@ -109,46 +152,26 @@ class MembershipUsageService:
         return MembershipUsageReadSchema.model_validate(debit)
 
     async def compensate_visit(self, usage_id: UUID, actor_id: UUID) -> MembershipUsageReadSchema:
-        usage = self._usage
-        memberships = self.uow.memberships
-        assert memberships is not None
-        original = await usage.get_by_id(usage_id)
-        if original is None:
-            raise MembershipUsageNotFoundError(usage_id)
-        if original.delta != -1:
-            raise VisitCompensationNotAllowedError(usage_id)
-
-        booking, membership, _ = await self._lock_booking(original.booking_id, admin_id=actor_id)
-        debit = await usage.get_by_id_for_update(usage_id)
-        if debit is None:
-            raise MembershipUsageNotFoundError(usage_id)
-        if debit.delta != -1 or debit.booking_id != booking.id or debit.membership_id != membership.id:
-            raise VisitCompensationNotAllowedError(usage_id)
-        if await usage.get_compensation_by_debit_id(usage_id) is not None:
-            raise VisitAlreadyCompensatedError(usage_id)
-        if membership.visits_left >= membership.purchased_visit_limit:
-            raise VisitCompensationNotAllowedError(usage_id)
-
-        membership_id = membership.id
-        credit = await usage.create_compensation(debit)
-        membership.visits_left += 1
         try:
-            await memberships.synchronize_status(membership, as_of=datetime.now(UTC))
-        except IntegrityError as error:
+            credit = await self._usage.compensate_visit(usage_id, actor_id)
+        except DBAPIError as error:
             cause = error.orig
             while cause is not None:
+                sqlstate = getattr(cause, "sqlstate", None)
+                if error_type := _COMPENSATION_ERRORS.get(sqlstate):
+                    raise error_type(usage_id) from error
                 if (
-                    getattr(cause, "sqlstate", None) == "23505"
+                    sqlstate == "23505"
                     and getattr(cause, "constraint_name", None) == "ux_memberships_one_live_per_user"
                 ):
-                    raise MembershipReactivationConflictError(membership_id) from error
+                    raise MembershipReactivationConflictError(usage_id) from error
                 cause = cause.__cause__
+            if isinstance(error, IntegrityError):
+                raise MembershipUsageIntegrityError(usage_id) from error
             raise
         return MembershipUsageReadSchema.model_validate(credit)
 
-    async def _lock_booking(
-        self, booking_id: UUID, *, admin_id: UUID | None = None,
-    ) -> tuple[ClassBooking, Membership, ClassSession]:
+    async def _lock_booking(self, booking_id: UUID) -> tuple[ClassBooking, Membership, ClassSession]:
         usage = self._usage
         users, memberships = self.uow.users, self.uow.memberships
         assert users is not None and memberships is not None
@@ -157,13 +180,8 @@ class MembershipUsageService:
             raise MembershipUsageBookingNotFoundError(booking_id)
         owner_id, session_id, membership_id = refs
 
-        user_ids = {owner_id} if admin_id is None else {owner_id, admin_id}
-        for user_id in sorted(user_ids):
-            user = await users.get_by_id_for_update(user_id)
-            if user_id == admin_id and (user is None or user.role != "admin" or not user.is_active):
-                raise MembershipAccessDeniedError(user_id)
-            if user is None:
-                raise MembershipUsageConflictError(booking_id)
+        if await users.get_by_id_for_update(owner_id) is None:
+            raise MembershipUsageConflictError(booking_id)
         class_session = await usage.get_class_session_for_update(session_id)
         if class_session is None:
             raise MembershipUsageConflictError(booking_id)

@@ -13,7 +13,11 @@ class MembershipUsageConflictError(Exception):
     pass
 
 
-class MembershipVisitBalanceIntegrityError(Exception):
+class MembershipUsageIntegrityError(Exception):
+    pass
+
+
+class MembershipVisitBalanceIntegrityError(MembershipUsageIntegrityError):
     def __init__(self, membership_id: UUID, visits_left: int, reserved_visits: int) -> None:
         self.membership_id = membership_id
         self.visits_left = visits_left
@@ -33,12 +37,12 @@ class InsufficientVisitsError(MembershipUsageConflictError):
 
 
 class VisitCompensationNotAllowedError(MembershipUsageConflictError):
-    pass
+    detail = "Only a visit debit can be compensated"
 
 
-class VisitAlreadyCompensatedError(MembershipUsageConflictError):
-    pass
+class MembershipVisitCreditNotAllowedError(VisitCompensationNotAllowedError):
+    detail = "Membership cannot accept a visit credit"
 
 
 class MembershipReactivationConflictError(MembershipUsageConflictError):
-    pass
+    detail = "A live membership already exists"
