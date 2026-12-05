@@ -4,3 +4,7 @@ class UserNotFoundError(Exception):
 
 class UserAlreadyExistsError(Exception):
     pass
+
+
+class SelfDeactivationError(Exception):
+    pass

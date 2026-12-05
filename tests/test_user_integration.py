@@ -8,11 +8,11 @@ from sqlalchemy import select, text
 
 from app.core.security import hash_password, verify_password
 from app.db.session import engine, session_factory
-from app.db.uow import SqlAlchemyUnitOfWork
+from app.db.uow import UnitOfWork
 from app.exceptions.user import UserAlreadyExistsError
 from app.main import app
 from app.models import User
-from app.schemas.user import UserCreate
+from app.schemas.user import UserCreateSchema
 from app.services.user import UserService
 
 
@@ -27,25 +27,38 @@ def unique_email() -> str:
 
 
 @pytest.mark.asyncio
-async def test_test_database_role_and_registration_privileges():
+async def test_test_database_role_and_user_management_privileges():
     async with engine.connect() as connection:
-        user, can_select, can_insert = (
+        user, can_select, can_insert, can_delete, can_update_table = (
             await connection.execute(
                 text(
                     "SELECT current_user, "
                     "has_table_privilege(current_user, 'public.users', 'SELECT'), "
-                    "has_table_privilege(current_user, 'public.users', 'INSERT')"
+                    "has_table_privilege(current_user, 'public.users', 'INSERT'), "
+                    "has_table_privilege(current_user, 'public.users', 'DELETE'), "
+                    "has_table_privilege(current_user, 'public.users', 'UPDATE')"
                 )
             )
         ).one()
+        writable_columns = (
+            await connection.scalars(
+                text(
+                    "SELECT attname FROM pg_attribute "
+                    "WHERE attrelid = 'public.users'::regclass AND attnum > 0 "
+                    "AND has_column_privilege(current_user, attrelid, attnum, 'UPDATE')"
+                )
+            )
+        ).all()
     assert user == "fitness_app"
     assert can_select and can_insert
+    assert not can_delete and not can_update_table
+    assert set(writable_columns) == {"full_name", "is_active"}
 
 
 @pytest.mark.asyncio
 async def test_repository_and_uow_commit_rollback_and_new_session():
     email = unique_email()
-    async with SqlAlchemyUnitOfWork(session_factory) as uow:
+    async with UnitOfWork(session_factory) as uow:
         first_session = uow.session
         user = await uow.users.create(
             full_name="Committed User",
@@ -57,38 +70,38 @@ async def test_repository_and_uow_commit_rollback_and_new_session():
         assert user_id is not None
         await uow.commit()
 
-    async with SqlAlchemyUnitOfWork(session_factory) as uow:
+    async with UnitOfWork(session_factory) as uow:
         assert uow.session is not first_session
         assert (await uow.users.get_by_id(user_id)).email == email
         assert (await uow.users.get_by_email(email.upper())).id == user_id
         assert await uow.users.get_by_id(uuid4()) is None
 
     uncommitted_email = unique_email()
-    async with SqlAlchemyUnitOfWork(session_factory) as uow:
+    async with UnitOfWork(session_factory) as uow:
         await uow.users.create(
             full_name="Uncommitted User", email=uncommitted_email,
             password_hash="hash", role="client",
         )
-    async with SqlAlchemyUnitOfWork(session_factory) as uow:
+    async with UnitOfWork(session_factory) as uow:
         assert await uow.users.get_by_email(uncommitted_email) is None
 
     exception_email = unique_email()
     with pytest.raises(RuntimeError):
-        async with SqlAlchemyUnitOfWork(session_factory) as uow:
+        async with UnitOfWork(session_factory) as uow:
             await uow.users.create(
                 full_name="Exception User", email=exception_email,
                 password_hash="hash", role="client",
             )
             raise RuntimeError("abort")
-    async with SqlAlchemyUnitOfWork(session_factory) as uow:
+    async with UnitOfWork(session_factory) as uow:
         assert await uow.users.get_by_email(exception_email) is None
 
 
 @pytest.mark.asyncio
 async def test_service_registration_duplicate_and_concurrent_requests():
-    service = UserService(lambda: SqlAlchemyUnitOfWork(session_factory))
+    service = UserService(lambda: UnitOfWork(session_factory))
     email = unique_email()
-    data = UserCreate(
+    data = UserCreateSchema(
         full_name="  Test Client  ", email=email.upper(), password="ExamplePassword123!",
     )
     user = await service.register_client(data)
@@ -101,7 +114,7 @@ async def test_service_registration_duplicate_and_concurrent_requests():
         await service.register_client(data)
 
     race_email = unique_email()
-    race_data = UserCreate(
+    race_data = UserCreateSchema(
         full_name="Race Client", email=race_email, password="ExamplePassword123!",
     )
     outcomes = await asyncio.gather(

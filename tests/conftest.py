@@ -1,6 +1,10 @@
 import os
+import secrets
 
 from sqlalchemy.engine import make_url
+
+
+os.environ["JWT_SECRET_KEY"] = secrets.token_urlsafe(48)
 
 
 test_database_url = os.environ.get("TEST_DATABASE_URL")
