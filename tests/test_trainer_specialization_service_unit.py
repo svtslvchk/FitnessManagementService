@@ -64,8 +64,7 @@ class FakeSpecializations:
         self.duplicate_race = False
 
     async def get_by_pair(self, trainer_id, class_type_id, *, for_update=False):
-        if for_update:
-            self.uow.locks.append(("specialization", (trainer_id, class_type_id)))
+        assert for_update is False, "App role cannot SELECT FOR UPDATE on specialization links"
         return self.items.get((trainer_id, class_type_id))
 
     async def create(self, *, trainer_id, class_type_id):
