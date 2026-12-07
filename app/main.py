@@ -9,6 +9,7 @@ from app.exceptions.handlers import request_validation_error_handler
 from app.routers.auth import router as auth_router
 from app.routers.membership import router as membership_router
 from app.routers.membership_plan import router as membership_plan_router
+from app.routers.membership_usage import router as membership_usage_router
 from app.routers.payment import router as payment_router
 from app.routers.user import router as user_router
 from app.routers.user import users_router
@@ -37,6 +38,7 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(membership_plan_router, prefix="/api/v1")
 app.include_router(membership_router, prefix="/api/v1")
+app.include_router(membership_usage_router, prefix="/api/v1")
 app.include_router(payment_router, prefix="/api/v1")
 app.include_router(room_router, prefix="/api/v1")
 app.include_router(class_type_router, prefix="/api/v1")

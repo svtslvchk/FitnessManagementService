@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -66,11 +66,12 @@ async def insert_booking(
     connection: AsyncConnection, case: LifecycleCase, session_id: UUID, *, status="booked"
 ) -> UUID:
     return await connection.scalar(text(
-        "INSERT INTO public.class_bookings (membership_id, user_id, session_id, status) "
-        "VALUES (:membership, :buyer, :session_id, :status) RETURNING id"
+        "INSERT INTO public.class_bookings (membership_id, user_id, session_id, status, cancelled_at) "
+        "VALUES (:membership, :buyer, :session_id, :status, :cancelled_at) RETURNING id"
     ), {
         "membership": case.membership, "buyer": case.buyer,
         "session_id": session_id, "status": status,
+        "cancelled_at": datetime.now(UTC) if status in ("cancelled", "cancelled_by_club") else None,
     })
 
 
