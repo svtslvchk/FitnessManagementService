@@ -2,9 +2,9 @@ from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import Boolean, ColumnElement, String, func, select, text, tuple_
+from sqlalchemy import BigInteger, Boolean, ColumnElement, String, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import raiseload
+from sqlalchemy.orm import InstrumentedAttribute, raiseload
 
 from app.exceptions.membership import MembershipPurchaseUnavailableError
 from app.models import Membership
@@ -16,9 +16,19 @@ _LIVE_STATUSES = ("active", "frozen")
 MembershipWithStatus = tuple[Membership, MembershipStatus]
 
 
+def booked_visits_count(membership_id: UUID | InstrumentedAttribute[UUID]) -> ColumnElement[int]:
+    return func.public.count_membership_bookings(membership_id, type_=BigInteger)
+
+
 def _effective_status(as_of: datetime) -> ColumnElement[str]:
     return func.public.membership_effective_status(
         Membership.__table__.table_valued(), as_of, type_=String
+    )
+
+
+def _is_in_period(as_of: datetime) -> ColumnElement[bool]:
+    return func.public.membership_is_in_period(
+        Membership.__table__.table_valued(), as_of, type_=Boolean
     )
 
 
@@ -99,9 +109,7 @@ class MembershipRepository:
             .where(
                 Membership.user_id == user_id,
                 Membership.status.in_(_LIVE_STATUSES),
-                func.public.membership_is_in_period(
-                    Membership.__table__.table_valued(), as_of, type_=Boolean
-                ),
+                _is_in_period(as_of),
                 status.in_(_LIVE_STATUSES),
             )
         )
@@ -208,7 +216,7 @@ class MembershipRepository:
 
     async def count_booked(self, membership_id: UUID) -> int:
         result = await self.session.execute(
-            select(func.public.count_membership_bookings(membership_id))
+            select(booked_visits_count(membership_id))
         )
         return result.scalar_one()
 

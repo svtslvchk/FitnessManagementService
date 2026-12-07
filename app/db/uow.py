@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.repositories.membership_freeze_repository import MembershipFreezeRepository
 from app.repositories.membership_plan_repository import MembershipPlanRepository
 from app.repositories.membership_repository import MembershipRepository
+from app.repositories.membership_usage_repository import MembershipUsageRepository
 from app.repositories.payment_repository import PaymentRepository
 from app.repositories.plan_price_history_repository import PlanPriceHistoryRepository
 from app.repositories.user import UserRepository
@@ -25,6 +26,7 @@ class UnitOfWork:
         self.plan_price_history: PlanPriceHistoryRepository | None = None
         self.memberships: MembershipRepository | None = None
         self.membership_freezes: MembershipFreezeRepository | None = None
+        self.membership_usage: MembershipUsageRepository | None = None
         self.payments: PaymentRepository | None = None
         self.rooms: RoomRepository | None = None
         self.class_types: ClassTypeRepository | None = None
@@ -40,6 +42,7 @@ class UnitOfWork:
         self.plan_price_history = PlanPriceHistoryRepository(self.session)
         self.memberships = MembershipRepository(self.session)
         self.membership_freezes = MembershipFreezeRepository(self.session)
+        self.membership_usage = MembershipUsageRepository(self.session)
         self.payments = PaymentRepository(self.session)
         self.rooms = RoomRepository(self.session)
         self.class_types = ClassTypeRepository(self.session)
@@ -63,6 +66,7 @@ class UnitOfWork:
             self.plan_price_history = None
             self.memberships = None
             self.membership_freezes = None
+            self.membership_usage = None
             self.payments = None
             self.rooms = None
             self.class_types = None
