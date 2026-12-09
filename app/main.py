@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from app.db.session import engine
 from app.exceptions.handlers import request_validation_error_handler
+from app.routers.analytics import router as analytics_router
 from app.routers.auth import router as auth_router
 from app.routers.membership import router as membership_router
 from app.routers.membership_plan import router as membership_plan_router
@@ -34,6 +35,7 @@ app.add_exception_handler(RequestValidationError, request_validation_error_handl
 
 app.include_router(user_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(analytics_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(membership_plan_router, prefix="/api/v1")
 app.include_router(membership_router, prefix="/api/v1")
