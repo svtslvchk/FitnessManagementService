@@ -1,5 +1,6 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -11,6 +12,12 @@ from app.schemas.analytics import (
     PlanFinance, PriceHistoryReport, RegistrationMonth, RepeatPurchases, SnapshotRefresh, StatusCount,
 )
 from app.services.analytics_service import AnalyticsService
+from app.dependencies.analytics import get_attendance_analytics_service
+from app.services.attendance_analytics import AttendanceAnalyticsService
+from app.schemas.attendance_analytics import (
+    AttendancePoint, ClientAttendance, AttendanceSlot, GroupMetrics, ScheduleSlot,
+    SessionFill, BookingTotals, BookingPoint, UsageTotals, SessionMetrics, BookingOutcomePoint,
+)
 
 require_admin = require_roles("admin")
 router = APIRouter(prefix="/analytics", tags=["analytics"], dependencies=[Depends(require_admin)])
@@ -90,3 +97,83 @@ async def price_history(period: Period, service: Service, plan_id: Plan = None,
 @router.get("/memberships/repeat-purchases", response_model=RepeatPurchases)
 async def repeats(period: Period, service: Service, plan_id: Plan = None):
     return await service.repeats(*period, plan_id)
+
+
+# Stage 2 routes inherit the same administrator-only router dependency.
+AttendanceService = Annotated[AttendanceAnalyticsService, Depends(get_attendance_analytics_service)]
+Grain = Literal['day', 'week', 'month']
+DimensionId = Annotated[int | None, Query(ge=1, le=9_223_372_036_854_775_807)]
+
+
+def attendance_filters(trainer_id: UUID | None = None, room_id: DimensionId = None,
+                       class_type_id: DimensionId = None) -> dict:
+    return dict(trainer_id=trainer_id, room_id=room_id, class_type_id=class_type_id)
+
+
+Filters = Annotated[dict, Depends(attendance_filters)]
+
+
+@router.get('/attendance/timeline', response_model=list[AttendancePoint])
+async def attendance_timeline(period: Period, service: AttendanceService, filters: Filters, grain: Grain = 'day'):
+    return await service.timeline(*period,grain,filters)
+
+
+@router.get('/attendance/by-client', response_model=list[ClientAttendance])
+async def attendance_by_client(period: Period, service: AttendanceService, filters: Filters,
+                               user_id: UUID | None = None, limit: Limit = 20, offset: Offset = 0):
+    return await service.clients(*period,user_id,limit,offset,filters)
+
+
+@router.get('/attendance/popular-slots', response_model=list[AttendanceSlot])
+async def attendance_popular_slots(period: Period, service: AttendanceService, filters: Filters):
+    return await service.slots(*period,filters)
+
+
+@router.get('/attendance/by-class-type', response_model=list[GroupMetrics])
+async def attendance_by_class_type(period: Period, service: AttendanceService, filters: Filters):
+    return await service.groups(*period,'class_type',filters)
+
+
+@router.get('/trainers/summary', response_model=list[GroupMetrics])
+async def trainer_analytics(period: Period, service: AttendanceService, filters: Filters):
+    return await service.groups(*period,'trainer',filters)
+
+
+@router.get('/rooms/summary', response_model=list[GroupMetrics])
+async def room_analytics(period: Period, service: AttendanceService, filters: Filters):
+    return await service.groups(*period,'room',filters)
+
+
+@router.get('/schedule/slots', response_model=list[ScheduleSlot])
+async def schedule_slots(period: Period, service: AttendanceService, filters: Filters):
+    return await service.schedule_slots(*period,filters)
+
+
+@router.get('/schedule/session-fill', response_model=list[SessionFill])
+async def session_fill(period: Period, service: AttendanceService, filters: Filters, limit: Limit = 20, offset: Offset = 0):
+    return await service.fill(*period,limit,offset,filters)
+
+
+@router.get('/bookings/summary', response_model=BookingTotals)
+async def booking_summary(period: Period, service: AttendanceService, filters: Filters):
+    return await service.bookings(*period,filters)
+
+
+@router.get('/bookings/timeline', response_model=list[BookingPoint])
+async def booking_timeline(period: Period, service: AttendanceService, filters: Filters, grain: Grain = 'day'):
+    return await service.booking_timeline(*period,grain,filters)
+
+
+@router.get('/usage/summary', response_model=UsageTotals)
+async def usage_summary(period: Period, service: AttendanceService, filters: Filters):
+    return await service.usage(*period,filters)
+
+
+@router.get('/attendance/summary', response_model=SessionMetrics)
+async def attendance_summary(period: Period, service: AttendanceService, filters: Filters):
+    return await service.attendance_summary(*period,filters)
+
+
+@router.get('/bookings/outcomes-timeline', response_model=list[BookingOutcomePoint])
+async def booking_outcomes(period: Period, service: AttendanceService, filters: Filters, grain: Grain = 'day'):
+    return await service.booking_outcomes(*period,grain,filters)
