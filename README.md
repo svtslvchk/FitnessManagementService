@@ -20,7 +20,7 @@ Fitness Management Service — учебный курсовой проект, п�
 - Формирование аналитических отчётов.
 - Ведение журнала аудита изменений.
 
-**Текущее состояние:** реализованы инфраструктура, ORM-модели, миграции, регистрация клиента, JWT-аутентификация, проверки ролей и управление аккаунтами.
+**Текущее состояние этой ветки:** реализованы инфраструктура, пользователи, тарифы, абонементы, платежи, расписание, бронирования и административная аналитика (24 маршрута). Операции посещений и компенсаций из веток A/B требуют финального объединения.
 
 ## Технологический стек
 
@@ -48,9 +48,8 @@ Fitness Management Service — учебный курсовой проект, п�
 - `app/services/` — бизнес-логика.
 - `app/routers/` — HTTP-эндпоинты FastAPI.
 - `app/dependencies/` — зависимости FastAPI.
-- `app/enums/` — перечисления предметной области.
 - `app/exceptions/` — исключения приложения.
-- `alembic/` — миграции базы данных.
+- `migrations/` — миграции базы данных.
 - `tests/` — автоматизированные тесты.
 - `docker/` — конфигурация контейнеров и инициализация PostgreSQL.
 - `docs/database/` — SQL-схема, ER-диаграмма и бизнес-правила.
@@ -75,19 +74,19 @@ Fitness Management Service — учебный курсовой проект, п�
 
 Заменить `JWT_SECRET_KEY` на собственный секрет длиной не менее 32 случайных байт. Сгенерировать его можно командой `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Значение из `.env.example` предназначено только как напоминание и не позволит запустить приложение.
 
-Добавить `DATABASE_URL` для роли миграций, например `postgresql+asyncpg://fitness_migrator:<url-encoded-password>@127.0.0.1:5433/fitness_db`. Указать фактический `POSTGRES_PORT`; специальные символы пароля закодировать для URL.
+Используйте разные URL-совместимые пароли (например, `secrets.token_urlsafe(36)`) для трёх ролей, а не значения-заглушки. Секреты и `.env` не коммитить.
 
-**2. Запустить контейнеры**
+**2. Запустить PostgreSQL, применить миграции и запустить API**
 
-`docker compose up --build -d`
+Из корня проекта в Bash / WSL:
 
-Применить миграции из окружения, где установлен Alembic и задан `DATABASE_URL` для роли, владеющей таблицами. Проверить, что URL указывает на порт этого проекта, а не другой локальной PostgreSQL. В существующем локальном томе таблицами владеет `fitness_admin`; в API продолжает использоваться только `fitness_app`:
+```bash
+docker compose up -d --wait db
+( set -a; . ./.env; set +a; docker compose run --rm --build --no-deps -e "DATABASE_URL=postgresql+asyncpg://fitness_migrator:${MIGRATOR_DB_PASSWORD}@db:5432/${POSTGRES_DB}" api alembic upgrade head )
+docker compose up -d --build api
+```
 
-`venv/bin/alembic upgrade head`
-
-Для `public.users` у роли `fitness_app` есть права `SELECT` и `INSERT`. Миграция `4d897a15f2ce` добавляет право `UPDATE` только на колонки `full_name` и `is_active`.
-
-Если порт 5433 занят, задать свободный `POSTGRES_PORT` в `.env` и тот же порт в `DATABASE_URL` перед запуском Compose и Alembic.
+Для уже существующего тома с другим владельцем таблиц согласуйте роль миграций; не удаляйте том с данными. API подключается только как `fitness_app`. Миграция `4d897a15f2ce` даёт UPDATE колонок `users.full_name` и `users.is_active`, а не права изменения роли. Если порт занят, задайте другой `POSTGRES_PORT` или `API_PORT` в `.env`.
 
 **3. Проверить состояние**
 
@@ -207,6 +206,33 @@ docker compose exec -T db psql -v ON_ERROR_STOP=1 -U fitness_admin -d fitness_db
 
 Скрипт возвращает `membership_id` и `payment_id`. Пустой результат означает, что клиент или тариф не подходят либо у клиента уже есть абонемент.
 
+## Аналитика и демонстрация
+
+24 административных маршрута `/api/v1/analytics`: финансы, клиенты, абонементы, история цен, посещаемость, расписание, тренеры, залы и бронирования. Контракты и формулы: [этап 1](docs/analytics/stage1.md), [этап 2](docs/analytics/stage2.md), [финальный аудит](docs/analytics/stage3.md). Даты в аналитике UTC, нижняя граница включается, верхняя исключается. `POST /api/v1/analytics/refresh` обновляет месячный снимок.
+
+Для изолированной демонстрации создать новый env за пределами репозитория с уникальными URL-совместимыми паролями, `POSTGRES_DB=fitness_demo`, `POSTGRES_USER=fitness_admin`, `POSTGRES_PORT=5435`, `API_PORT=8001`, собственным случайным JWT_SECRET_KEY. Не использовать рабочий том. В Bash из корня проекта:
+
+```bash
+DEMO_ENV="$(pwd)/../fitness-c-demo.env"
+demo() { docker compose -p fitness-c-demo --env-file "$DEMO_ENV" "$@"; }
+demo up -d --wait db
+( set -a; . "$DEMO_ENV"; set +a; demo run --rm --build --no-deps -e "DATABASE_URL=postgresql+asyncpg://fitness_migrator:${MIGRATOR_DB_PASSWORD}@db:5432/fitness_demo" api alembic upgrade head )
+demo up -d --build api
+demo exec -T db psql -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/seed_analytics_demo.sql
+demo exec -T db psql -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/seed_attendance_demo.sql
+demo exec -T db psql -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/check_analytics_demo.sql
+demo exec -T db psql -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/check_attendance_demo.sql
+```
+
+Swagger: http://localhost:8001/docs. Демонстрационные учётные записи (только изолированное локальное демо): `c-demo-admin@example.com`, `c-demo-client-1@example.com`, `c-demo-trainer@example.com`, пароль `DemoFitness123!`. Проверка `curl http://localhost:8001/health/db` должна вернуть `fitness_app`. Для аудита и планов:
+
+```bash
+demo exec -T db psql -X -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/audit_database.sql
+demo exec -T api python -m app.commands.analytics_explain --date-from 2026-06-01 --date-to 2027-01-01
+```
+
+Даты заменить на диапазон данных своего seed. `demo stop` сохраняет том. Синтетическая нагрузка создаётся исключительно в отдельной пустой `fitness_perf_demo`; не загружать её в обычное демо. Подробности и ограничения — в stage3.md.
+
 ## Тестирование
 
 Запуск тестов без подключения к тестовой БД:
@@ -260,6 +286,7 @@ docker compose exec -T db psql -v ON_ERROR_STOP=1 -U fitness_admin -d fitness_db
 - [x] Сервис регистрации клиента и HTTP API.
 - [x] JWT-аутентификация и зависимости для проверки ролей.
 - [x] Управление аккаунтами и служебная команда создания администратора.
-- [ ] Интеграционные тесты и аналитические отчёты.
+- [x] Интеграционные тесты и аналитические отчёты в ветке C.
+- [ ] Финальный аудит, оптимизация и проверка объединённого проекта.
 
 Проект разрабатывается в рамках курсовой работы.
