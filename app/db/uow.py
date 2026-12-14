@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.repositories.analytics_repository import AnalyticsRepository
 from app.repositories.membership_freeze_repository import MembershipFreezeRepository
 from app.repositories.membership_plan_repository import MembershipPlanRepository
 from app.repositories.membership_repository import MembershipRepository
@@ -21,6 +22,7 @@ class UnitOfWork:
     ) -> None:
         self.session_factory = session_factory
         self.session: AsyncSession | None = None
+        self.analytics: AnalyticsRepository | None = None
         self.users: UserRepository | None = None
         self.membership_plans: MembershipPlanRepository | None = None
         self.plan_price_history: PlanPriceHistoryRepository | None = None
@@ -37,6 +39,7 @@ class UnitOfWork:
 
     async def __aenter__(self) -> "UnitOfWork":
         self.session = self.session_factory()
+        self.analytics = AnalyticsRepository(self.session)
         self.users = UserRepository(self.session)
         self.membership_plans = MembershipPlanRepository(self.session)
         self.plan_price_history = PlanPriceHistoryRepository(self.session)
@@ -61,6 +64,7 @@ class UnitOfWork:
         finally:
             await self.session.close()
             self.session = None
+            self.analytics = None
             self.users = None
             self.membership_plans = None
             self.plan_price_history = None
