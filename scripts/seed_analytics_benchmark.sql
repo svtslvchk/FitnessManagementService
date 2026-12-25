@@ -1,11 +1,20 @@
--- One-time synthetic fixture, ONLY for a fresh fitness_perf_demo database.
--- No credentials that can authenticate; fixed dates make comparisons reproducible.
+-- Одноразовая загрузка синтетических данных в пустую fitness_perf_demo.
+-- По умолчанию 11 000 клиентов; для воспроизведения старых замеров: -v benchmark_clients=10000.
+-- Пароли-заглушки не предназначены для авторизации.
 \set ON_ERROR_STOP on
+\if :{?benchmark_clients}
+\else
+\set benchmark_clients 11000
+\endif
 BEGIN;
+SELECT set_config('fitness.benchmark_clients', :'benchmark_clients', true);
 SET LOCAL TIME ZONE 'UTC';
 SELECT pg_advisory_xact_lock(866031);
 DO $guard$
 BEGIN
+    IF current_setting('fitness.benchmark_clients')::integer NOT IN (10000, 11000) THEN
+        RAISE EXCEPTION 'Допустимы 10000 или 11000 клиентов';
+    END IF;
     IF current_database()<>'fitness_perf_demo' THEN RAISE EXCEPTION 'Use fitness_perf_demo only'; END IF;
     IF EXISTS (SELECT 1 FROM public.users) OR EXISTS (SELECT 1 FROM public.membership_plans)
         OR EXISTS (SELECT 1 FROM public.rooms) OR EXISTS (SELECT 1 FROM public.class_types) THEN
@@ -15,7 +24,7 @@ END $guard$;
 INSERT INTO public.users(id,full_name,email,password_hash,role,is_active,created_at)
 SELECT md5('perf-client:'||n)::uuid,'Synthetic client '||n,'perf-'||n||'@example.invalid','disabled-benchmark-account','client',true,
        timestamptz '2025-07-01 00:00+00' + (n%180)*interval '1 minute'
-FROM generate_series(1,10000) n;
+FROM generate_series(1,:benchmark_clients) n;
 INSERT INTO public.users(id,full_name,email,password_hash,role,is_active,created_at)
 VALUES (md5('perf-trainer')::uuid,'Synthetic trainer','perf-trainer@example.invalid','disabled-benchmark-account','trainer',true,'2025-07-01 00:00+00'),
        (md5('perf-admin')::uuid,'Synthetic admin','perf-admin@example.invalid','disabled-benchmark-account','admin',true,'2025-07-01 00:00+00');
@@ -30,7 +39,7 @@ INSERT INTO public.memberships(id,user_id,plan_id,purchased_price,purchased_dura
     purchased_freeze_days_limit,visits_left,starts_at,expires_at,status,created_at)
 SELECT md5('perf-member:'||n||':'||period)::uuid,md5('perf-client:'||n)::uuid,p.id,p.price,181,20,0,20,
        t.starts_at,t.starts_at+interval '181 days','expired',t.starts_at
-FROM generate_series(1,10000) n CROSS JOIN generate_series(0,1) period
+FROM generate_series(1,:benchmark_clients) n CROSS JOIN generate_series(0,1) period
 CROSS JOIN LATERAL (SELECT timestamptz '2026-01-01 00:00+00' + ((n-1)/100)*interval '1 day' - (1-period)*interval '181 days' AS starts_at) t
 CROSS JOIN public.membership_plans p WHERE p.name='Benchmark plan';
 INSERT INTO public.payments(id,membership_id,operation,amount,method,status,created_at)
@@ -64,8 +73,9 @@ UPDATE public.memberships m SET visits_left=m.purchased_visit_limit+u.delta FROM
 SELECT public.c_refresh_analytics_snapshot(md5('perf-admin')::uuid) AS refreshed_at;
 DO $check$
 BEGIN
-    IF (SELECT count(*) FROM public.users)<>10002 OR (SELECT count(*) FROM public.memberships)<>20000
-        OR (SELECT count(*) FROM public.payments)<>20000 OR (SELECT count(*) FROM public.class_sessions)<>890
+    IF (SELECT count(*) FROM public.users)<>current_setting('fitness.benchmark_clients')::integer+2
+        OR (SELECT count(*) FROM public.memberships)<>2*current_setting('fitness.benchmark_clients')::integer
+        OR (SELECT count(*) FROM public.payments)<>2*current_setting('fitness.benchmark_clients')::integer OR (SELECT count(*) FROM public.class_sessions)<>890
         OR (SELECT count(*) FROM public.class_bookings)<>17800 OR (SELECT count(*) FROM public.visits)<>13350
         OR (SELECT count(*) FROM public.membership_usage)<>16020 THEN RAISE EXCEPTION 'Benchmark count mismatch'; END IF;
 END $check$;

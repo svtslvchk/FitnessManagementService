@@ -1,294 +1,202 @@
-# Fitness Management Service
+# Фитнес-клуб
 
-Информационная система управления фитнес-клубом, реализованная на Python, FastAPI и PostgreSQL.
+Курсовой проект по дисциплине «Базы данных». Информационная система для одного фитнес-клуба: клиенты покупают абонементы и записываются на групповые занятия, администратор управляет тарифами, тренерами, залами и расписанием, получает отчёты по работе клуба.
 
-## О проекте
+Стек: PostgreSQL 17, Python 3.12, FastAPI, SQLAlchemy 2.0 Async, asyncpg, Alembic, Pydantic, pytest, Docker Compose.
 
-Fitness Management Service — учебный курсовой проект, предназначенный для автоматизации работы фитнес-клуба.
+## Запуск
 
-Система разрабатывается для одного фитнес-клуба и предусматривает три роли пользователей: клиент, тренер и администратор.
+Команды выполняются из корня репозитория в WSL/Linux. Необходимы Docker и Docker Compose.
 
-Основные возможности проектируемой системы:
+```bash
+cp -n .env.example .env
+```
 
-- Управление пользователями и тренерами.
-- Управление тарифами и абонементами.
-- Покупка, заморозка и отмена абонементов.
-- Формирование расписания групповых тренировок.
-- Бронирование тренировок с контролем свободных мест.
-- Учёт посещений, неявок и оставшихся занятий.
-- Учёт платежей, возвратов и истории изменения цен.
-- Формирование аналитических отчётов.
-- Ведение журнала аудита изменений.
+В `.env` задайте разные пароли `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` и `MIGRATOR_DB_PASSWORD` (используйте символы, допустимые в URL без экранирования). Замените `JWT_SECRET_KEY` случайным ключом не короче 32 байт. Например:
 
-**Текущее состояние этой ветки:** реализованы инфраструктура, пользователи, тарифы, абонементы, платежи, расписание, бронирования и административная аналитика (24 маршрута). Операции посещений и компенсаций из веток A/B требуют финального объединения.
+```bash
+python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+```
 
-## Технологический стек
-
-| Компонент | Технология |
-|---|---|
-| Язык | Python 3.12 |
-| Web API | FastAPI |
-| ORM | SQLAlchemy 2.0 Async |
-| СУБД | PostgreSQL 17 |
-| Асинхронный драйвер | asyncpg |
-| Миграции | Alembic |
-| Валидация и конфигурация | Pydantic |
-| Тестирование | pytest |
-| Контейнеризация | Docker Compose |
-
-## Архитектура
-
-Приложение разрабатывается как модульный монолит с разделением ответственности между слоями.
-
-- `app/core/` — настройки приложения.
-- `app/db/` — подключение к БД, управление сессиями и Unit of Work.
-- `app/models/` — ORM-модели SQLAlchemy.
-- `app/schemas/` — схемы запросов и ответов Pydantic.
-- `app/repositories/` — операции доступа к данным.
-- `app/services/` — бизнес-логика.
-- `app/routers/` — HTTP-эндпоинты FastAPI.
-- `app/dependencies/` — зависимости FastAPI.
-- `app/exceptions/` — исключения приложения.
-- `migrations/` — миграции базы данных.
-- `tests/` — автоматизированные тесты.
-- `docker/` — конфигурация контейнеров и инициализация PostgreSQL.
-- `docs/database/` — SQL-схема, ER-диаграмма и бизнес-правила.
-
-Взаимодействие компонентов: Router → Service → Unit of Work → Repository → SQLAlchemy → PostgreSQL.
-
-## Модель данных
-
-Предметная модель содержит 14 бизнес-таблиц и одну служебную таблицу аудита.
-
-Зафиксированные ограничения и правила предметной области содержатся в документации проекта. ORM-модели и миграции должны соответствовать утверждённой SQL-схеме.
-
-## Локальный запуск
-
-Необходимы Docker Engine с поддержкой Docker Compose и Git.
-
-**1. Создать файл окружения**
-
-`cp .env.example .env`
-
-Установить собственные пароли PostgreSQL в `.env`.
-
-Заменить `JWT_SECRET_KEY` на собственный секрет длиной не менее 32 случайных байт. Сгенерировать его можно командой `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Значение из `.env.example` предназначено только как напоминание и не позволит запустить приложение.
-
-Используйте разные URL-совместимые пароли (например, `secrets.token_urlsafe(36)`) для трёх ролей, а не значения-заглушки. Секреты и `.env` не коммитить.
-
-**2. Запустить PostgreSQL, применить миграции и запустить API**
-
-Из корня проекта в Bash / WSL:
+Запустите базу, примените миграции от роли мигратора и запустите API:
 
 ```bash
 docker compose up -d --wait db
-( set -a; . ./.env; set +a; docker compose run --rm --build --no-deps -e "DATABASE_URL=postgresql+asyncpg://fitness_migrator:${MIGRATOR_DB_PASSWORD}@db:5432/${POSTGRES_DB}" api alembic upgrade head )
+(
+  set -a; . ./.env; set +a
+  docker compose run --rm --build --no-deps \
+    -e "DATABASE_URL=postgresql+asyncpg://fitness_migrator:${MIGRATOR_DB_PASSWORD}@db:5432/${POSTGRES_DB}" \
+    api alembic upgrade head
+)
 docker compose up -d --build api
+docker compose ps
 ```
 
-Для уже существующего тома с другим владельцем таблиц согласуйте роль миграций; не удаляйте том с данными. API подключается только как `fitness_app`. Миграция `4d897a15f2ce` даёт UPDATE колонок `users.full_name` и `users.is_active`, а не права изменения роли. Если порт занят, задайте другой `POSTGRES_PORT` или `API_PORT` в `.env`.
+- Swagger: http://localhost:8000/docs
+- OpenAPI: http://localhost:8000/openapi.json
+- Проверка API: `curl http://localhost:8000/health`
+- Проверка БД: `curl http://localhost:8000/health/db` — в ответе должны быть `status: ok` и `database_user: fitness_app`.
 
-**3. Проверить состояние**
+При стандартной конфигурации PostgreSQL доступен с хоста на порту 5433. API работает под отдельной ролью `fitness_app`. Миграции выполняет `fitness_migrator`, а `fitness_admin` используется для администрирования и загрузки демонстрационных данных. Пароли в Git не хранятся.
 
-`docker compose ps`
+Ревизия миграций в этой версии: `1793a960829d`. Проверить текущую ревизию можно той же командой с `alembic current` вместо `alembic upgrade head`.
 
-**4. Открыть документацию API**
+### Первый администратор
 
-http://localhost:8000/docs
-
-**5. Проверить приложение и подключение к БД**
-
-`curl http://localhost:8000/health`
-
-`curl http://localhost:8000/health/db`
-
-Второй эндпоинт должен вернуть статус `ok` и пользователя БД `fitness_app`.
-
-Регистрация клиента доступна через `POST http://localhost:8000/api/v1/auth/register` с полями `full_name`, `email` и `password`.
-
-Для входа отправить form-data `username` (email) и `password` на `POST http://localhost:8000/api/v1/auth/login`. Ответ содержит Bearer access token. Запрос `GET http://localhost:8000/api/v1/users/me` требует заголовок `Authorization: Bearer <token>`. Токен также можно получить через кнопку Authorize в Swagger UI. Роль и активность пользователя проверяются по базе при каждом защищённом запросе.
-
-## Управление аккаунтами
-
-После миграций создайте первого администратора из интерактивного терминала. Используйте `DATABASE_URL` владельца таблиц или мигратора. Команда запросит пароль дважды без отображения и завершится с ошибкой, если администратор уже существует или email занят.
+В пустой рабочей базе создайте администратора:
 
 ```bash
-venv/bin/python -m app.commands.create_admin --full-name "Club Administrator" --email admin@example.com
+(
+  set -a; . ./.env; set +a
+  docker compose run --rm --no-deps \
+    -e "DATABASE_URL=postgresql+asyncpg://fitness_migrator:${MIGRATOR_DB_PASSWORD}@db:5432/${POSTGRES_DB}" \
+    api python -m app.commands.create_admin --full-name "Администратор" --email admin@example.com
+)
 ```
 
-Для входа администратора используйте обычный `POST /api/v1/auth/login`.
+Команда интерактивно запрашивает пароль дважды. Для входа используется обычная авторизация в Swagger.
 
-| Метод и путь | Доступ | Действие |
-|---|---|---|
-| `PATCH /api/v1/users/me` | Активный пользователь | Изменить своё имя |
-| `GET /api/v1/users` | Администратор | Получить список пользователей |
-| `GET /api/v1/users/{user_id}` | Администратор | Получить пользователя по UUID |
-| `PATCH /api/v1/users/{user_id}/status` | Администратор | Изменить активность пользователя |
-| `POST /api/v1/users/trainers` | Администратор | Создать аккаунт тренера |
+## Демонстрационные данные
 
-Список принимает `role`, `is_active`, `search`, `limit` (20 по умолчанию, до 100), `offset`, `sort_by` и `sort_order`. Поиск учитывает имя и email без учёта регистра. По умолчанию список отсортирован от новых аккаунтов к старым, при одинаковой дате используется UUID.
-
-Интеграция с модулем разработчика B: `POST /api/v1/users/trainers` возвращает UUID аккаунта в поле `id`. При создании профиля тренера используйте этот UUID в `Trainer.user_id`.
-
-## Тарифы и история цен
-
-Авторизованные пользователи просматривают `GET /api/v1/membership-plans` и `GET /api/v1/membership-plans/{plan_id}`. Клиентам и тренерам видны активные тарифы. Администратор управляет тарифами через `POST /api/v1/membership-plans`, `PATCH /api/v1/membership-plans/{plan_id}` и `PATCH /api/v1/membership-plans/{plan_id}/status`, а также читает историю через `GET /api/v1/membership-plans/{plan_id}/price-history`.
-
-Список принимает `is_active`, `min_price`, `max_price`, `search`, `limit`, `offset`, `sort_by` (`id`, `name`, `price`, `duration_days`, `visit_limit`) и `sort_order` (`asc`, `desc`). По умолчанию сортировка по `id` по возрастанию, размер страницы 20, максимум 100. Цены в JSON удобно передавать строками, например `"5000.00"`. При редактировании `"description": null` очищает описание.
-
-### Контракт с миграцией истории цен
-
-Миграция `1195fc61ba07` даёт `fitness_app` право создавать тарифы и менять их параметры и активность. Миграция `8ea642d39a10` явно выдаёт право `SELECT` на тарифы и историю цен независимо от настроек прав по умолчанию. При откате этой ревизии право чтения сохраняется, поскольку предыдущая ревизия каталога тоже требует его. Записывать новую цену существующего тарифа напрямую и редактировать историю этой роли запрещено.
-
-Миграция `cb8e4a126f02` устанавливает `public.change_membership_plan_price(bigint, numeric, uuid)`. Репозиторий передаёт идентификатор тарифа, новую цену и UUID активного администратора из JWT. Вызов выполняется после блокировки тарифа через `SELECT FOR UPDATE`, в той же транзакции, что и остальные изменения тарифа. Если функция недоступна роли приложения, смена цены возвращает HTTP 503 и транзакция откатывается.
-
-Миграция предоставляет `EXECUTE` роли `fitness_app`, отзывает его у `PUBLIC` и фиксирует `search_path` функции `SECURITY DEFINER`. Функция проверяет администратора, передаёт его UUID триггеру в контексте текущей транзакции и обновляет цену. Триггер записывает одну строку истории на фактическое изменение, включая прямой `UPDATE` с достаточными правами. `changed_at` устанавливается через `clock_timestamp()`. Для прямого обновления вне API без переданного автора `changed_by = NULL`.
-
-Интеграционные тесты проверяют атрибуцию автора, отсутствие дублей, совместный откат цены и истории и последовательность параллельных изменений.
-
-## Абонементы и платежи
-
-| Метод и путь | Доступ |
-|---|---|
-| `POST /api/v1/memberships/purchase` | Клиент |
-| `GET /api/v1/memberships/me`, `GET /api/v1/memberships/me/active` | Клиент |
-| `GET /api/v1/memberships/{membership_id}`, `GET /api/v1/payments/{payment_id}` | Владелец или администратор |
-| `GET /api/v1/memberships` | Администратор |
-| `GET /api/v1/payments/me` | Клиент |
-
-Тело покупки `{"plan_id": 1, "payment_method": "card"}`. Передайте ID активного тарифа из каталога. Успешная имитация оплаты вернёт `201` с полями `membership` и `payment`. Миграция `cb8e4a126f01` устанавливает функцию покупки. Если она недоступна роли приложения, эндпоинт вернёт `503`.
-
-Списки возвращают `items`, `total`, `limit`, `offset`, по умолчанию 20 записей от новых к старым. Абонементы фильтруются по вычисленному `status`. Административный список также принимает `user_id`, `plan_id`, `starts_from`, `starts_to`, `expires_from`, `expires_to`. Платежи можно фильтровать по `operation`, `status`, `created_from`, `created_to`. Границы дат включительны, значения передаются в ISO 8601 с часовым поясом.
-
-### Контракт SQL-функции покупки
-
-- `public.purchase_membership(uuid, bigint, text) RETURNS TABLE (membership_id uuid, payment_id uuid)` принимает UUID клиента из JWT, ID тарифа и `cash` или `card`. Успешная операция возвращает ровно одну строку.
-- Функция выполняется в транзакции репозитория. Сначала блокируется пользователь через `FOR UPDATE`, перепроверяются его роль и активность. Затем блокируется ранее сохранённая строка `active` или `frozen` и пересчитывается её статус. Если она всё ещё `active` или `frozen`, покупка отклоняется. Активный тариф нужно читать под `FOR SHARE` или более строгой блокировкой, чтобы снимок цены и лимитов формировался из одной версии строки.
-- Снимок сохраняется в `purchased_*`, остаток равен купленному лимиту. Время начала берётся в PostgreSQL после получения блокировок, период рассчитывается как число интервалов по 24 часа. Создаётся один успешный платёж на сумму снимка. Сервис сверяет принадлежность и связь возвращённых записей и вызывает commit; ошибка откатывает и абонемент, и платёж.
-- SQLSTATE: `FM101` — пользователь неактивен или не клиент (`403`), `FM102` — тариф отсутствует (`404`), `FM103` — тариф неактивен (`409`), `FM104` — уже есть действующий абонемент (`409`). Конфликт индекса `ux_memberships_one_live_per_user` тоже отображается в `409`. Неизвестные ошибки БД остаются ошибками сервера.
-- Роли `fitness_app` требуется `EXECUTE` на функцию, у `PUBLIC` право отзывается. Для `SECURITY DEFINER` нужен фиксированный `search_path` и явные схемы объектов. Прямые изменения `memberships` и `payments` роли API запрещены.
-
-### Контракт для B: чтение, блокировки и статус
-
-Используйте `uow.memberships` в уже открытой транзакции бронирования. `get_live_by_user_id(user_id, as_of=...)` читает действующую запись и её фактический статус, а `get_by_id_for_update(membership_id)` и `get_live_by_user_id_for_update(user_id)` блокируют сохранённую ORM-строку. Второй метод возвращает и просроченную строку, если её сохранённый статус ещё `active` или `frozen`. Блокировки и `synchronize_status` вызываются с правами транзакционной операции после блокировки пользователя, поскольку роль API имеет только права чтения на абонементы.
-
-`public.membership_effective_status(item public.memberships, as_of timestamptz)` используется при чтении, доступна для транзакционной операции C и учитывает приоритет `cancelled` → `expired` → `frozen` → `exhausted` → `active`. Время окончания абонемента считается истёкшим на границе `expires_at`, заморозка действует на полуоткрытом интервале `[starts_at, ends_at)`. Это предлагаемый порядок для согласования с B и C. GET вычисляет статус без записи; `synchronize_status` сохраняет результат в уже открытой транзакции без commit.
-
-Перед бронированием сравните `membership.user_id` с UUID клиента, проверьте фактический `active` и используйте `purchased_visit_limit` и `visits_left` из этой же строки. `frozen` блокирует повторную покупку, но не допускает новое бронирование.
-
-Сигнатуры check-in, списания по неявке и компенсации, порядок транзакций и сценарий Swagger описаны в [контракте учёта посещений для B](docs/api/membership_usage.md).
-
-## Заморозки, возвраты и синхронизация
-
-| Метод и путь | Доступ | Ответ |
-|---|---|---|
-| `POST /api/v1/memberships/{membership_id}/freeze` | Клиент-владелец | `201`, абонемент и заморозка |
-| `GET /api/v1/memberships/{membership_id}/freezes` | Владелец или администратор | `200`, история с `limit` и `offset` |
-| `POST /api/v1/memberships/{membership_id}/refund` | Администратор | `200`, отменённый абонемент и платёж возврата |
-
-Тело заморозки: `{"days_count": 3}`. Сервер назначает начало после блокировок и продлевает срок на 72 часа. Для возврата можно отправить `{}` или оставить тело пустым. Способ и сумму сервер получает из исходной оплаты и снимка абонемента.
-
-Функции PostgreSQL `public.freeze_membership(uuid, uuid, integer)` и `public.refund_membership(uuid, uuid)` выполняют все проверки и записи внутри транзакции сервиса. В обеих операциях сначала захватываются строки пользователей, при возврате владелец и администратор блокируются по возрастанию UUID. Затем блокируется абонемент. Брони и списания читаются после блокировки владельца, отдельная транзакция для этих проверок не открывается. Для B обязательна общая последовательность `users → class_sessions → memberships → class_bookings → membership_usage`. Бронь и любые списания должны брать блокировку владельца до последующих проверок. Во время заморозки новая бронь запрещена, в том числе на занятие после окончания заморозки.
-
-В `uow.memberships` есть `count_booked`, `has_booked_in_period` и `has_visit_debit`. Они вызывают те же SQL-запросы, что и серверные операции. Согласуйте использование этого контракта с B и размещение функций и прав с C. Роль `fitness_app` выполняет функции, а прямую запись в абонементы, заморозки и платежи не получает. Ошибки deadlock и serialization failure откатывают операцию и возвращают `503`; автоматических повторов нет.
-
-Служебная команда использует `DATABASE_URL` владельца таблиц или мигратора. Она выбирает сохранённые `active` и `frozen`, которые устарели, проходит по ним в порядке UUID владельца и абонемента и перепроверяет каждую строку под блокировками. Используются правила `membership_effective_status`. `cancelled` остаётся терминальным, а восстановление после компенсации остаётся операцией B.
+Для защиты удобно использовать отдельную базу, не затрагивающую рабочие данные. Создайте копию настроек:
 
 ```bash
-venv/bin/python -m app.commands.sync_membership_statuses --batch-size 100
+cp -n .env.example .env.demo
 ```
 
-Для ручной проверки купите абонемент через API. Чтобы отдельно проверить жизненный цикл на тестовой базе, можно подготовить один демонстрационный абонемент и исходный платёж скриптом. Подставьте ID активного тарифа и email нового клиента вида `swagger-lifecycle-…@example.com`.
+В `.env.demo` установите собственные пароли и JWT-ключ, `POSTGRES_DB=fitness_demo`, `POSTGRES_USER=fitness_admin`, `POSTGRES_PORT=5435`, `API_PORT=8001`. В отличие от рабочего запуска, здесь используется отдельный проект Compose и отдельный том.
 
 ```bash
-docker compose exec -T db psql -v ON_ERROR_STOP=1 -U fitness_admin -d fitness_db \
-  -v client_email=swagger-lifecycle-client@example.com -v plan_id=5 \
-  < tests/fixtures/lifecycle_swagger_seed.sql
-```
-
-Скрипт возвращает `membership_id` и `payment_id`. Пустой результат означает, что клиент или тариф не подходят либо у клиента уже есть абонемент.
-
-## Аналитика и демонстрация
-
-24 административных маршрута `/api/v1/analytics`: финансы, клиенты, абонементы, история цен, посещаемость, расписание, тренеры, залы и бронирования. Контракты и формулы: [этап 1](docs/analytics/stage1.md), [этап 2](docs/analytics/stage2.md), [финальный аудит](docs/analytics/stage3.md). Даты в аналитике UTC, нижняя граница включается, верхняя исключается. `POST /api/v1/analytics/refresh` обновляет месячный снимок.
-
-Для изолированной демонстрации создать новый env за пределами репозитория с уникальными URL-совместимыми паролями, `POSTGRES_DB=fitness_demo`, `POSTGRES_USER=fitness_admin`, `POSTGRES_PORT=5435`, `API_PORT=8001`, собственным случайным JWT_SECRET_KEY. Не использовать рабочий том. В Bash из корня проекта:
-
-```bash
-DEMO_ENV="$(pwd)/../fitness-c-demo.env"
-demo() { docker compose -p fitness-c-demo --env-file "$DEMO_ENV" "$@"; }
+demo() { docker compose -p fitness-demo --env-file .env.demo "$@"; }
 demo up -d --wait db
-( set -a; . "$DEMO_ENV"; set +a; demo run --rm --build --no-deps -e "DATABASE_URL=postgresql+asyncpg://fitness_migrator:${MIGRATOR_DB_PASSWORD}@db:5432/fitness_demo" api alembic upgrade head )
+(
+  set -a; . ./.env.demo; set +a
+  demo run --rm --build --no-deps \
+    -e "DATABASE_URL=postgresql+asyncpg://fitness_migrator:${MIGRATOR_DB_PASSWORD}@db:5432/fitness_demo" \
+    api alembic upgrade head
+)
 demo up -d --build api
-demo exec -T db psql -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/seed_analytics_demo.sql
-demo exec -T db psql -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/seed_attendance_demo.sql
-demo exec -T db psql -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/check_analytics_demo.sql
-demo exec -T db psql -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/check_attendance_demo.sql
+demo exec -T db psql -X -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/seed_analytics_demo.sql
+demo exec -T db psql -X -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/seed_attendance_demo.sql
+demo exec -T db psql -X -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/check_analytics_demo.sql
+demo exec -T db psql -X -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/check_attendance_demo.sql
 ```
 
-Swagger: http://localhost:8001/docs. Демонстрационные учётные записи (только изолированное локальное демо): `c-demo-admin@example.com`, `c-demo-client-1@example.com`, `c-demo-trainer@example.com`, пароль `DemoFitness123!`. Проверка `curl http://localhost:8001/health/db` должна вернуть `fitness_app`. Для аудита и планов:
+Swagger демо: http://localhost:8001/docs.
+
+| Учётная запись | Email |
+|---|---|
+| Администратор | `c-demo-admin@example.com` |
+| Клиент | `c-demo-client-1@example.com` |
+| Тренер | `c-demo-trainer@example.com` |
+
+Пароль этих учётных записей — `DemoFitness123!`, только для изолированной локальной демонстрации. В демо есть покупки, возврат, заморозка, история цен, расписание, бронирования, посещения и неявки. Проверочные скрипты рассчитаны на исходные данные до ручных изменений. Контрольный набор небольшой и предназначен для проверки известных результатов, а не для нагрузочного тестирования.
+
+Для исследования производительности используется отдельная база `fitness_perf_demo`. Порядок запуска и результаты измерений приведены в [отчёте по производительности](docs/analytics_performance.md).
+
+## Модель данных
+
+В предметной области 14 взаимосвязанных таблиц. Отдельно используются журнал аудита и служебные объекты аналитики. Структура таблиц, связи, функциональные зависимости и правила приведены в [описании модели](docs/database/model.md). Диаграмма — [ER_diagram.png](docs/database/ER_diagram.png), определения таблиц и индексов — [schema.sql](docs/database/schema.sql). Полная структура БД создаётся миграциями.
+
+Основные правила:
+
+- Клиент может иметь несколько абонементов в истории, но не два действующих одновременно. Параметры тарифа фиксируются при покупке.
+- Бронирование резервирует место и одно доступное посещение; остаток уменьшается при учёте посещения или неявки, а не при записи.
+- Нельзя записаться по чужому, замороженному или просроченному абонементу, на пересекающиеся занятия либо при отсутствии мест.
+- Клиент может отменить запись не позднее чем за два часа до занятия. Отмена занятия клубом освобождает все действующие брони без списания.
+- Занятия одного тренера или в одном зале не пересекаются; специализация тренера должна соответствовать виду занятия.
+- Неиспользованный абонемент без действующих броней может быть возвращён. Заморозки ограничены купленным лимитом.
+
+## REST API
+
+Все бизнес-маршруты начинаются с `/api/v1`. Регистрация — `POST /auth/register` (имя, email, пароль), вход — `POST /auth/login` (форма: `username` — email, `password` — пароль). В Swagger можно использовать кнопку Authorize. Доступ определяется ролью и активностью аккаунта.
+
+| Раздел | Основные маршруты |
+|---|---|
+| Пользователи | `GET /users/me`, `GET /users`, `POST /users/trainers` |
+| Тарифы | `GET /membership-plans`, `POST /membership-plans`, `PATCH /membership-plans/{plan_id}` |
+| Абонементы | `POST /memberships/purchase`, `GET /memberships/me`, `POST /memberships/{membership_id}/freeze`, `POST /memberships/{membership_id}/refund` |
+| Платежи | `GET /payments/me`, `GET /payments/{payment_id}` |
+| Справочники | `/rooms`, `/class-types`, `/trainers`, `/trainers/{trainer_id}/specializations` |
+| Расписание | `GET /class-sessions`, `POST /class-sessions`, `PATCH /class-sessions/{session_id}`, `POST /class-sessions/{session_id}/cancel` |
+| Бронирования | `POST /class-bookings`, `GET /class-bookings/me`, `POST /class-bookings/{booking_id}/cancel` |
+| Учёт посещений | `GET /memberships/{membership_id}/balance`, `GET /memberships/{membership_id}/usage`, `POST /membership-usage/{usage_id}/compensate` |
+| Аналитика | `/analytics/finance/summary`, `/analytics/attendance/summary`, `/analytics/bookings/summary` и другие отчёты |
+
+Полный список запросов, параметры, права и схемы ответов доступны в Swagger. Списки основных сущностей поддерживают пагинацию (`limit`, `offset`), в соответствующих маршрутах есть фильтры и сортировка.
+
+### Сценарий 1. Покупка абонемента
+
+1. Администратор создаёт тариф через `POST /membership-plans` или выбирает существующий.
+2. Новый клиент регистрируется и авторизуется.
+3. Клиент отправляет `POST /memberships/purchase` с телом `{"plan_id": 1, "payment_method": "card"}`. Подставьте ID активного тарифа.
+4. Проверить ответ `201`, свой абонемент и платёж через `GET /memberships/me` и `GET /payments/me`.
+
+Оплата моделируется системой, подключения к платёжной организации нет. При повторной покупке при действующем абонементе ожидается конфликт (409).
+
+### Сценарий 2. Расписание и бронирование
+
+Администратор создаёт зал, вид занятия, аккаунт и профиль тренера, добавляет специализацию. Затем через `POST /class-sessions` создаёт будущее занятие в подходящем зале. Его ID клиент передаёт в `POST /class-bookings`:
+
+```json
+{"session_id": "UUID_занятия"}
+```
+
+Абонемент определяется сервером автоматически. Посмотреть бронь можно через `GET /class-bookings/me`, а доступный остаток — через `GET /memberships/{membership_id}/balance`. После отмены через `POST /class-bookings/{booking_id}/cancel` резерв освобождается. Для демонстрации отмены выбирайте занятие, до которого больше двух часов.
+
+### Сценарий 3. Заморозка и возврат
+
+Клиент с действующим абонементом и доступным лимитом заморозки отправляет `POST /memberships/{membership_id}/freeze` с телом `{"days_count": 3}`. Сервер добавляет период заморозки и продлевает срок абонемента. Запись на занятие во время заморозки отклоняется. Администратор может вернуть неиспользованный абонемент без действующих броней через `POST /memberships/{membership_id}/refund`.
+
+Для отдельной демонстрации посещения используются функции PostgreSQL. В текущей версии REST-маршруты регистрации посещения и установки неявки отсутствуют; доступно чтение остатка, журнала и компенсация. Подробности — в [SQL-сценариях](docs/sql_scenarios.md).
+
+## SQL и проверка работы
+
+- [SQL-сценарии](docs/sql_scenarios.md) — отчёты, серверные функции, транзакции и проверка конкурентного доступа в двух терминалах.
+- [sql_reports.sql](docs/sql_reports.sql) — восемь запросов к демонстрационной БД.
+- [sql_transactions.sql](docs/sql_transactions.sql) — покупка, возврат и откат.
+- [analytics_performance.md](docs/analytics_performance.md) — индексы, результаты предыдущего сравнения и порядок повторных замеров.
+
+Из корня репозитория после загрузки демо:
 
 ```bash
+demo exec -T db psql -X -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < docs/sql_reports.sql
 demo exec -T db psql -X -U fitness_admin -d fitness_demo -v ON_ERROR_STOP=1 < scripts/audit_database.sql
-demo exec -T api python -m app.commands.analytics_explain --date-from 2026-06-01 --date-to 2027-01-01
 ```
 
-Даты заменить на диапазон данных своего seed. `demo stop` сохраняет том. Синтетическая нагрузка создаётся исключительно в отдельной пустой `fitness_perf_demo`; не загружать её в обычное демо. Подробности и ограничения — в stage3.md.
+Тестирование выполняется в отдельной БД:
 
-## Тестирование
+```bash
+cp -n .env.test.example .env.test
+# Укажите отдельные пароли в .env.test, совместимые с URL.
+docker compose --env-file .env.test -f compose.test.yaml up -d --wait test_db
+docker compose --env-file .env.test -f compose.test.yaml run --build --rm test_runner alembic upgrade head
+docker compose --env-file .env.test -f compose.test.yaml run --rm test_runner
+```
 
-Запуск тестов без подключения к тестовой БД:
+Тесты проверяют в том числе авторизацию, CRUD, жизненный цикл абонемента, учёт посещений, транзакции покупки и возврата, конкурентные операции и аналитику на контрольных данных. Результат зависит от фактического запуска тестов.
 
-`venv/bin/python -m pytest -q`
+## Структура проекта
 
-Проверка подключения и интеграционные тесты требуют отдельной PostgreSQL с именем `*_test`:
+| Каталог | Назначение |
+|---|---|
+| `app/routers`, `app/schemas` | HTTP API и форматы данных |
+| `app/services` | Бизнес-операции |
+| `app/repositories`, `app/models` | Запросы к БД и ORM-модели |
+| `app/db`, `app/core` | Подключение к БД, транзакции, настройки |
+| `app/dependencies`, `app/exceptions` | Авторизация, зависимости и ошибки |
+| `migrations` | Изменения схемы, функции, представления и права PostgreSQL |
+| `docs`, `scripts` | Модель, SQL-сценарии, демонстрационные данные и проверочные запросы |
+| `tests` | Автоматические тесты |
 
-1. Скопировать `.env.test.example` в `.env.test` и задать отдельные пароли.
-2. Запустить `docker compose --env-file .env.test -f compose.test.yaml up -d test_db`.
-3. Выполнить `docker compose --env-file .env.test -f compose.test.yaml run --build --rm test_runner alembic upgrade head`.
-4. Выполнить `docker compose --env-file .env.test -f compose.test.yaml run --rm test_runner`.
+Запрос проходит от обработчика FastAPI к сервису, затем через Unit of Work и репозиторий к PostgreSQL. Критические изменения выполняются в одной транзакции; функции PostgreSQL защищают финансовые и учётные операции. Сервис завершает транзакцию после успешной операции, при ошибке выполняется откат.
 
-Тестовые URL формируются из `.env.test` внутри Compose. Используйте URL-совместимые пароли. Тесты не очищают `fitness_db` и не создают таблицы через ORM.
+## Участие в разработке
 
-## Работа с Docker
+- Разработчик A: аккаунты, авторизация, тарифы, абонементы, заморозки, платежи и возвраты.
+- Разработчик B: тренеры, специализации, залы, виды занятий, расписание, бронирования и интеграция учёта посещений.
+- Разработчик C: аналитика, серверные функции, оптимизация и интеграционные проверки.
 
-- `docker compose ps` — состояние контейнеров.
-- `docker compose logs -f api` — логи FastAPI.
-- `docker compose logs -f db` — логи PostgreSQL.
-- `docker compose down` — остановка и удаление контейнеров с сохранением именованных томов.
+## Остановка
 
-Команда `docker compose down -v` также удаляет именованные тома и может привести к потере данных PostgreSQL.
-
-## Команда и зоны ответственности
-
-**A — клиенты и абонементы**
-
-Пользователи, тарифы, абонементы, заморозки, оплаты, история цен и операции с ними.
-
-**B — расписание и бронирования**
-
-Тренеры, специализации, залы, типы тренировок, расписание, бронирования, посещения и списания.
-
-**C — аналитика, тестирование и документация**
-
-Аналитические SQL-запросы, интеграционные тесты, проверка ограничений, документация API и базы данных.
-
-Общая инфраструктура, ORM-модели и миграции согласуются всей командой.
-
-## Состояние разработки
-
-- [x] Базовая инфраструктура Docker Compose.
-- [x] Контейнер PostgreSQL.
-- [x] Контейнер FastAPI.
-- [x] Асинхронное подключение SQLAlchemy.
-- [x] Базовые smoke-тесты.
-- [x] ORM-модели SQLAlchemy.
-- [x] Начальная миграция Alembic.
-- [x] Unit of Work и репозиторий User.
-- [x] Сервис регистрации клиента и HTTP API.
-- [x] JWT-аутентификация и зависимости для проверки ролей.
-- [x] Управление аккаунтами и служебная команда создания администратора.
-- [x] Интеграционные тесты и аналитические отчёты в ветке C.
-- [ ] Финальный аудит, оптимизация и проверка объединённого проекта.
-
-Проект разрабатывается в рамках курсовой работы.
+`docker compose down` останавливает рабочий проект с сохранением данных. Для демо используйте `demo down`. Не добавляйте `-v`, если данные нужно сохранить.

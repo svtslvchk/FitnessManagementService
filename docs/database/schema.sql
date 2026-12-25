@@ -1,24 +1,12 @@
+-- Определения таблиц и их индексов для ознакомления с моделью.
+-- Схема соответствует структуре таблиц исходной и аналитических миграций.
+-- Функции, триггеры, представления и права устанавливаются через Alembic.
+-- Для развёртывания используйте миграции, а не этот справочный SQL-файл.
+-- Не запускайте поверх существующей базы данных.
+
 BEGIN;
 
 SET LOCAL search_path TO public;
-
-DROP TABLE IF EXISTS
-    public.audit_logs,
-    public.class_bookings,
-    public.class_sessions,
-    public.class_types,
-    public.membership_freezes,
-    public.membership_plans,
-    public.membership_usage,
-    public.memberships,
-    public.payments,
-    public.plan_price_history,
-    public.rooms,
-    public.trainer_specializations,
-    public.trainers,
-    public.users,
-    public.visits
-CASCADE;
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
@@ -369,5 +357,19 @@ CREATE INDEX ix_payments_created_status
 
 CREATE INDEX ix_audit_table_record_time
     ON audit_logs(table_name, record_id, changed_at DESC);
+
+-- Служебная таблица времени обновления месячного отчёта.
+CREATE TABLE c_analytics_snapshot_meta (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    refreshed_at timestamptz NOT NULL
+);
+
+-- Индексы аналитики, добавленные миграцией cb8e4a126f06.
+CREATE INDEX ix_c_analytics_membership_expires ON memberships(expires_at);
+CREATE INDEX ix_c_analytics_booking_booked ON class_bookings(booked_at);
+CREATE INDEX ix_c_analytics_booking_cancelled ON class_bookings(cancelled_at)
+    WHERE status IN ('cancelled', 'cancelled_by_club');
+CREATE INDEX ix_c_analytics_visit_checked_in ON visits(checked_in_at);
+CREATE INDEX ix_c_analytics_usage_created ON membership_usage(created_at);
 
 COMMIT;

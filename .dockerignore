@@ -6,3 +6,7 @@ __pycache__
 .pytest_cache
 *.pyc
 docs
+
+.env.demo
+.env.perf
+.env.test

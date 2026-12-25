@@ -1,1 +1,1 @@
-Generic single-database configuration with an async dbapi.
+Миграции PostgreSQL для асинхронного приложения SQLAlchemy. Порядок запуска указан в README проекта.
