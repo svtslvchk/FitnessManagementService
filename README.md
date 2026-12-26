@@ -155,7 +155,7 @@ Swagger демо: http://localhost:8001/docs.
 - [SQL-сценарии](docs/sql_scenarios.md) — отчёты, серверные функции, транзакции и проверка конкурентного доступа в двух терминалах.
 - [sql_reports.sql](docs/sql_reports.sql) — восемь запросов к демонстрационной БД.
 - [sql_transactions.sql](docs/sql_transactions.sql) — покупка, возврат и откат.
-- [analytics_performance.md](docs/analytics_performance.md) — индексы, результаты предыдущего сравнения и порядок повторных замеров.
+- [analytics_performance.md](docs/analytics_performance.md) — сравнение до и после оптимизации на 108 062 записях, планы выполнения и порядок воспроизведения.
 
 Из корня репозитория после загрузки демо:
 

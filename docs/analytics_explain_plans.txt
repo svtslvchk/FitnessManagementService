@@ -1,0 +1,211 @@
+PostgreSQL EXPLAIN (ANALYZE, BUFFERS, SETTINGS) — планы с медианным Execution Time из пяти измерений (широкий интервал).
+Сохранённый вывод эксперимента на 108 062 записях. Заголовки добавлены для навигации.
+
+=== clients/summary — До оптимизации ===
+Database: fitness_perf_demo; role: fitness_app; PostgreSQL: 17.12; UTC range: 2026-01-01 .. 2026-07-01 (exclusive)
+Aggregate  (cost=156251.93..156251.94 rows=1 width=32) (actual time=139.788..139.789 rows=1 loops=1)
+  Buffers: shared hit=47192
+  ->  Seq Scan on users u  (cost=0.00..357.02 rows=12000 width=25) (actual time=0.006..2.440 rows=12000 loops=1)
+        Filter: ((role)::text = 'client'::text)
+        Rows Removed by Filter: 2
+        Buffers: shared hit=207
+  SubPlan 1
+    ->  Bitmap Heap Scan on memberships m  (cost=4.30..12.98 rows=1 width=0) (actual time=0.011..0.011 rows=0 loops=12000)
+          Recheck Cond: (user_id = u.id)
+          Filter: (membership_is_in_period(m.*, statement_timestamp()) AND (membership_effective_status(m.*, statement_timestamp()) = ANY ('{active,frozen}'::text[])))
+          Rows Removed by Filter: 2
+          Heap Blocks: exact=22985
+          Buffers: shared hit=46985
+          ->  Bitmap Index Scan on ix_memberships_user_history  (cost=0.00..4.30 rows=2 width=0) (actual time=0.002..0.002 rows=3 loops=12000)
+                Index Cond: (user_id = u.id)
+                Buffers: shared hit=24000
+Planning:
+  Buffers: shared hit=2
+Planning Time: 0.177 ms
+Execution Time: 139.817 ms
+
+=== clients/summary — После оптимизации ===
+Database: fitness_perf_demo; role: fitness_app; PostgreSQL: 17.12; UTC range: 2026-01-01 .. 2026-07-01 (exclusive)
+Aggregate  (cost=59164.27..59164.28 rows=1 width=32) (actual time=13.407..13.408 rows=1 loops=1)
+  Buffers: shared hit=24207
+  ->  Seq Scan on users u  (cost=0.00..357.02 rows=12000 width=25) (actual time=0.008..2.128 rows=12000 loops=1)
+        Filter: ((role)::text = 'client'::text)
+        Rows Removed by Filter: 2
+        Buffers: shared hit=207
+  SubPlan 3
+    ->  Index Scan using ix_c_analytics_membership_expires on memberships m  (cost=0.29..4.89 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=12000)
+          Index Cond: (expires_at > statement_timestamp())
+          Filter: ((user_id = u.id) AND (starts_at <= statement_timestamp()) AND (CASE WHEN ((status)::text = 'cancelled'::text) THEN 'cancelled'::text WHEN (statement_timestamp() < starts_at) THEN (status)::text WHEN (expires_at <= statement_timestamp()) THEN 'expired'::text WHEN EXISTS(SubPlan 1) THEN 'frozen'::text WHEN (visits_left = 0) THEN 'exhausted'::text ELSE 'active'::text END = ANY ('{active,frozen}'::text[])))
+          Buffers: shared hit=24000
+          SubPlan 1
+            ->  Seq Scan on membership_freezes f  (cost=0.00..0.00 rows=1 width=0) (never executed)
+                  Filter: ((membership_id = m.id) AND (starts_at <= statement_timestamp()) AND (statement_timestamp() < ends_at))
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.347 ms
+Execution Time: 13.533 ms
+
+=== memberships/statuses — До оптимизации ===
+Database: fitness_perf_demo; role: fitness_app; PostgreSQL: 17.12; UTC range: 2026-01-01 .. 2026-07-01 (exclusive)
+Merge Left Join  (cost=7018.26..7019.34 rows=5 width=40) (actual time=182.022..182.025 rows=5 loops=1)
+  Merge Cond: ("*VALUES*".column1 = t.status)
+  Buffers: shared hit=538
+  ->  Sort  (cost=0.12..0.13 rows=5 width=32) (actual time=0.006..0.007 rows=5 loops=1)
+        Sort Key: "*VALUES*".column1
+        Sort Method: quicksort  Memory: 25kB
+        ->  Values Scan on "*VALUES*"  (cost=0.00..0.06 rows=5 width=32) (actual time=0.001..0.002 rows=5 loops=1)
+  ->  Sort  (cost=7018.14..7018.64 rows=200 width=40) (actual time=182.012..182.013 rows=1 loops=1)
+        Sort Key: t.status
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=538
+        ->  Subquery Scan on t  (cost=6956.00..7010.50 rows=200 width=40) (actual time=182.007..182.009 rows=1 loops=1)
+              Buffers: shared hit=538
+              ->  HashAggregate  (cost=6956.00..7008.50 rows=200 width=40) (actual time=182.006..182.007 rows=1 loops=1)
+                    Group Key: membership_effective_status(m.*, statement_timestamp())
+                    Batches: 1  Memory Usage: 40kB
+                    Buffers: shared hit=538
+                    ->  Seq Scan on memberships m  (cost=0.00..6836.00 rows=24000 width=32) (actual time=0.198..175.209 rows=24000 loops=1)
+                          Buffers: shared hit=538
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.167 ms
+Execution Time: 182.065 ms
+
+=== memberships/statuses — После оптимизации ===
+Database: fitness_perf_demo; role: fitness_app; PostgreSQL: 17.12; UTC range: 2026-01-01 .. 2026-07-01 (exclusive)
+Sort  (cost=2219.81..2221.31 rows=600 width=40) (actual time=10.608..10.612 rows=5 loops=1)
+  Sort Key: "*VALUES*".column1
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=536
+  ->  Hash Right Join  (cost=1256.12..2192.12 rows=600 width=40) (actual time=10.510..10.599 rows=5 loops=1)
+        Hash Cond: ((CASE WHEN ((m.status)::text = 'cancelled'::text) THEN 'cancelled'::text WHEN (statement_timestamp() < m.starts_at) THEN (m.status)::text WHEN (m.expires_at <= statement_timestamp()) THEN 'expired'::text WHEN EXISTS(SubPlan 1) THEN 'frozen'::text WHEN (m.visits_left = 0) THEN 'exhausted'::text ELSE 'active'::text END) = "*VALUES*".column1)
+        Buffers: shared hit=536
+        ->  HashAggregate  (cost=1256.00..1856.00 rows=24000 width=40) (actual time=10.500..10.582 rows=1 loops=1)
+              Group Key: CASE WHEN ((m.status)::text = 'cancelled'::text) THEN 'cancelled'::text WHEN (statement_timestamp() < m.starts_at) THEN (m.status)::text WHEN (m.expires_at <= statement_timestamp()) THEN 'expired'::text WHEN EXISTS(SubPlan 1) THEN 'frozen'::text WHEN (m.visits_left = 0) THEN 'exhausted'::text ELSE 'active'::text END
+              Batches: 1  Memory Usage: 793kB
+              Buffers: shared hit=536
+              ->  Seq Scan on memberships m  (cost=0.00..1136.00 rows=24000 width=32) (actual time=0.009..6.311 rows=24000 loops=1)
+                    Buffers: shared hit=536
+                    SubPlan 1
+                      ->  Seq Scan on membership_freezes f  (cost=0.00..0.00 rows=1 width=0) (never executed)
+                            Filter: ((membership_id = m.id) AND (starts_at <= statement_timestamp()) AND (statement_timestamp() < ends_at))
+        ->  Hash  (cost=0.06..0.06 rows=5 width=32) (actual time=0.004..0.006 rows=5 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 9kB
+              ->  Values Scan on "*VALUES*"  (cost=0.00..0.06 rows=5 width=32) (actual time=0.001..0.003 rows=5 loops=1)
+Planning:
+  Buffers: shared hit=5
+Planning Time: 0.386 ms
+Execution Time: 10.703 ms
+
+=== bookings/outcomes-timeline — До оптимизации ===
+Database: fitness_perf_demo; role: fitness_app; PostgreSQL: 17.12; UTC range: 2026-01-01 .. 2026-07-01 (exclusive)
+Sort  (cost=1300.22..1302.72 rows=1000 width=20) (actual time=8.418..8.423 rows=27 loops=1)
+  Sort Key: (((generate_series('2025-12-29 00:00:00'::timestamp without time zone, '2026-06-29 00:00:00'::timestamp without time zone, '7 days'::interval)))::date)
+  Sort Method: quicksort  Memory: 26kB
+  Buffers: shared hit=534
+  ->  Hash Left Join  (cost=1227.69..1250.39 rows=1000 width=20) (actual time=8.394..8.414 rows=27 loops=1)
+        Hash Cond: ((((generate_series('2025-12-29 00:00:00'::timestamp without time zone, '2026-06-29 00:00:00'::timestamp without time zone, '7 days'::interval)))::date) = c.period)
+        Buffers: shared hit=534
+        ->  Result  (cost=0.00..20.02 rows=1000 width=4) (actual time=0.002..0.014 rows=27 loops=1)
+              ->  ProjectSet  (cost=0.00..5.02 rows=1000 width=8) (actual time=0.002..0.009 rows=27 loops=1)
+                    ->  Result  (cost=0.00..0.01 rows=1 width=0) (actual time=0.000..0.001 rows=1 loops=1)
+        ->  Hash  (cost=1225.19..1225.19 rows=200 width=20) (actual time=8.388..8.391 rows=26 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 10kB
+              Buffers: shared hit=534
+              ->  Subquery Scan on c  (cost=1219.69..1225.19 rows=200 width=20) (actual time=8.373..8.383 rows=26 loops=1)
+                    Buffers: shared hit=534
+                    ->  HashAggregate  (cost=1219.69..1223.19 rows=200 width=20) (actual time=8.372..8.380 rows=26 loops=1)
+                          Group Key: (date_trunc('week'::text, (b.cancelled_at AT TIME ZONE 'UTC'::text)))::date
+                          Batches: 1  Memory Usage: 40kB
+                          Buffers: shared hit=534
+                          ->  Result  (cost=33.02..1184.09 rows=2848 width=36) (actual time=2.451..7.640 rows=4450 loops=1)
+                                Buffers: shared hit=534
+                                ->  Append  (cost=33.02..1134.25 rows=2848 width=40) (actual time=2.449..6.113 rows=4450 loops=1)
+                                      Buffers: shared hit=534
+                                      ->  Hash Join  (cost=33.02..598.99 rows=178 width=40) (actual time=2.448..3.160 rows=1780 loops=1)
+                                            Hash Cond: (b.session_id = s.id)
+                                            Buffers: shared hit=267
+                                            ->  Seq Scan on class_bookings b  (cost=0.00..565.50 rows=178 width=24) (actual time=2.172..2.581 rows=1780 loops=1)
+                                                  Filter: (((status)::text = ANY ('{cancelled,cancelled_by_club}'::text[])) AND (cancelled_at >= '2026-01-01 01:00:00+01'::timestamp with time zone) AND (cancelled_at < '2026-07-01 02:00:00+02'::timestamp with time zone))
+                                                  Rows Removed by Filter: 16020
+                                                  Buffers: shared hit=254
+                                            ->  Hash  (cost=21.90..21.90 rows=890 width=16) (actual time=0.268..0.268 rows=890 loops=1)
+                                                  Buckets: 1024  Batches: 1  Memory Usage: 50kB
+                                                  Buffers: shared hit=13
+                                                  ->  Seq Scan on class_sessions s  (cost=0.00..21.90 rows=890 width=16) (actual time=0.009..0.098 rows=890 loops=1)
+                                                        Buffers: shared hit=13
+                                      ->  Hash Join  (cost=37.48..521.02 rows=2670 width=40) (actual time=1.350..2.665 rows=2670 loops=1)
+                                            Hash Cond: (b_1.session_id = s_1.id)
+                                            Buffers: shared hit=267
+                                            ->  Seq Scan on class_bookings b_1  (cost=0.00..476.50 rows=2670 width=16) (actual time=1.126..1.916 rows=2670 loops=1)
+                                                  Filter: ((status)::text = 'no_show'::text)
+                                                  Rows Removed by Filter: 15130
+                                                  Buffers: shared hit=254
+                                            ->  Hash  (cost=26.35..26.35 rows=890 width=24) (actual time=0.217..0.217 rows=890 loops=1)
+                                                  Buckets: 1024  Batches: 1  Memory Usage: 57kB
+                                                  Buffers: shared hit=13
+                                                  ->  Seq Scan on class_sessions s_1  (cost=0.00..26.35 rows=890 width=24) (actual time=0.008..0.125 rows=890 loops=1)
+                                                        Filter: ((ends_at >= '2026-01-01 01:00:00+01'::timestamp with time zone) AND (ends_at < '2026-07-01 02:00:00+02'::timestamp with time zone))
+                                                        Buffers: shared hit=13
+Planning:
+  Buffers: shared hit=24
+Planning Time: 0.641 ms
+Execution Time: 8.479 ms
+
+=== bookings/outcomes-timeline — После оптимизации ===
+Database: fitness_perf_demo; role: fitness_app; PostgreSQL: 17.12; UTC range: 2026-01-01 .. 2026-07-01 (exclusive)
+Sort  (cost=986.46..988.96 rows=1000 width=20) (actual time=6.583..6.588 rows=27 loops=1)
+  Sort Key: (((generate_series('2025-12-29 00:00:00'::timestamp without time zone, '2026-06-29 00:00:00'::timestamp without time zone, '7 days'::interval)))::date)
+  Sort Method: quicksort  Memory: 26kB
+  Buffers: shared hit=314
+  ->  Hash Left Join  (cost=913.93..936.63 rows=1000 width=20) (actual time=6.559..6.578 rows=27 loops=1)
+        Hash Cond: ((((generate_series('2025-12-29 00:00:00'::timestamp without time zone, '2026-06-29 00:00:00'::timestamp without time zone, '7 days'::interval)))::date) = c.period)
+        Buffers: shared hit=314
+        ->  Result  (cost=0.00..20.02 rows=1000 width=4) (actual time=0.004..0.015 rows=27 loops=1)
+              ->  ProjectSet  (cost=0.00..5.02 rows=1000 width=8) (actual time=0.003..0.010 rows=27 loops=1)
+                    ->  Result  (cost=0.00..0.01 rows=1 width=0) (actual time=0.001..0.001 rows=1 loops=1)
+        ->  Hash  (cost=911.43..911.43 rows=200 width=20) (actual time=6.552..6.555 rows=26 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 10kB
+              Buffers: shared hit=314
+              ->  Subquery Scan on c  (cost=905.93..911.43 rows=200 width=20) (actual time=6.539..6.548 rows=26 loops=1)
+                    Buffers: shared hit=314
+                    ->  HashAggregate  (cost=905.93..909.43 rows=200 width=20) (actual time=6.538..6.545 rows=26 loops=1)
+                          Group Key: (date_trunc('week'::text, (b.cancelled_at AT TIME ZONE 'UTC'::text)))::date
+                          Batches: 1  Memory Usage: 40kB
+                          Buffers: shared hit=314
+                          ->  Result  (cost=39.13..870.33 rows=2848 width=36) (actual time=0.272..5.288 rows=4450 loops=1)
+                                Buffers: shared hit=314
+                                ->  Append  (cost=39.13..820.49 rows=2848 width=40) (actual time=0.270..3.583 rows=4450 loops=1)
+                                      Buffers: shared hit=314
+                                      ->  Hash Join  (cost=39.13..285.24 rows=178 width=40) (actual time=0.270..0.843 rows=1780 loops=1)
+                                            Hash Cond: (b.session_id = s.id)
+                                            Buffers: shared hit=47
+                                            ->  Bitmap Heap Scan on class_bookings b  (cost=6.10..251.74 rows=178 width=24) (actual time=0.064..0.238 rows=1780 loops=1)
+                                                  Recheck Cond: ((cancelled_at >= '2026-01-01 01:00:00+01'::timestamp with time zone) AND (cancelled_at < '2026-07-01 02:00:00+02'::timestamp with time zone) AND ((status)::text = ANY ('{cancelled,cancelled_by_club}'::text[])))
+                                                  Heap Blocks: exact=28
+                                                  Buffers: shared hit=34
+                                                  ->  Bitmap Index Scan on ix_c_analytics_booking_cancelled  (cost=0.00..6.06 rows=178 width=0) (actual time=0.054..0.054 rows=1780 loops=1)
+                                                        Index Cond: ((cancelled_at >= '2026-01-01 01:00:00+01'::timestamp with time zone) AND (cancelled_at < '2026-07-01 02:00:00+02'::timestamp with time zone))
+                                                        Buffers: shared hit=6
+                                            ->  Hash  (cost=21.90..21.90 rows=890 width=16) (actual time=0.201..0.201 rows=890 loops=1)
+                                                  Buckets: 1024  Batches: 1  Memory Usage: 50kB
+                                                  Buffers: shared hit=13
+                                                  ->  Seq Scan on class_sessions s  (cost=0.00..21.90 rows=890 width=16) (actual time=0.004..0.089 rows=890 loops=1)
+                                                        Buffers: shared hit=13
+                                      ->  Hash Join  (cost=37.48..521.02 rows=2670 width=40) (actual time=1.463..2.449 rows=2670 loops=1)
+                                            Hash Cond: (b_1.session_id = s_1.id)
+                                            Buffers: shared hit=267
+                                            ->  Seq Scan on class_bookings b_1  (cost=0.00..476.50 rows=2670 width=16) (actual time=1.242..1.768 rows=2670 loops=1)
+                                                  Filter: ((status)::text = 'no_show'::text)
+                                                  Rows Removed by Filter: 15130
+                                                  Buffers: shared hit=254
+                                            ->  Hash  (cost=26.35..26.35 rows=890 width=24) (actual time=0.215..0.215 rows=890 loops=1)
+                                                  Buckets: 1024  Batches: 1  Memory Usage: 57kB
+                                                  Buffers: shared hit=13
+                                                  ->  Seq Scan on class_sessions s_1  (cost=0.00..26.35 rows=890 width=24) (actual time=0.006..0.123 rows=890 loops=1)
+                                                        Filter: ((ends_at >= '2026-01-01 01:00:00+01'::timestamp with time zone) AND (ends_at < '2026-07-01 02:00:00+02'::timestamp with time zone))
+                                                        Buffers: shared hit=13
+Planning:
+  Buffers: shared hit=24
+Planning Time: 0.809 ms
+Execution Time: 6.813 ms

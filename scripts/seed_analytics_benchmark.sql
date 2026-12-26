@@ -1,10 +1,11 @@
 -- Одноразовая загрузка синтетических данных в пустую fitness_perf_demo.
--- По умолчанию 11 000 клиентов; для воспроизведения старых замеров: -v benchmark_clients=10000.
+-- По умолчанию 12 000 клиентов (108 062 записи в семи таблицах).
+-- Для меньших наборов: -v benchmark_clients=10000 или -v benchmark_clients=11000.
 -- Пароли-заглушки не предназначены для авторизации.
 \set ON_ERROR_STOP on
 \if :{?benchmark_clients}
 \else
-\set benchmark_clients 11000
+\set benchmark_clients 12000
 \endif
 BEGIN;
 SELECT set_config('fitness.benchmark_clients', :'benchmark_clients', true);
@@ -12,8 +13,8 @@ SET LOCAL TIME ZONE 'UTC';
 SELECT pg_advisory_xact_lock(866031);
 DO $guard$
 BEGIN
-    IF current_setting('fitness.benchmark_clients')::integer NOT IN (10000, 11000) THEN
-        RAISE EXCEPTION 'Допустимы 10000 или 11000 клиентов';
+    IF current_setting('fitness.benchmark_clients')::integer NOT IN (10000, 11000, 12000) THEN
+        RAISE EXCEPTION 'Допустимы 10000, 11000 или 12000 клиентов';
     END IF;
     IF current_database()<>'fitness_perf_demo' THEN RAISE EXCEPTION 'Use fitness_perf_demo only'; END IF;
     IF EXISTS (SELECT 1 FROM public.users) OR EXISTS (SELECT 1 FROM public.membership_plans)
@@ -40,7 +41,7 @@ INSERT INTO public.memberships(id,user_id,plan_id,purchased_price,purchased_dura
 SELECT md5('perf-member:'||n||':'||period)::uuid,md5('perf-client:'||n)::uuid,p.id,p.price,181,20,0,20,
        t.starts_at,t.starts_at+interval '181 days','expired',t.starts_at
 FROM generate_series(1,:benchmark_clients) n CROSS JOIN generate_series(0,1) period
-CROSS JOIN LATERAL (SELECT timestamptz '2026-01-01 00:00+00' + ((n-1)/100)*interval '1 day' - (1-period)*interval '181 days' AS starts_at) t
+CROSS JOIN LATERAL (SELECT timestamptz '2026-01-01 00:00+00' + ((n-1)/(:benchmark_clients/100))*interval '1 day' - (1-period)*interval '181 days' AS starts_at) t
 CROSS JOIN public.membership_plans p WHERE p.name='Benchmark plan';
 INSERT INTO public.payments(id,membership_id,operation,amount,method,status,created_at)
 SELECT md5('perf-payment:'||id::text)::uuid,id,'purchase',purchased_price,'card','succeeded',starts_at FROM public.memberships;
@@ -54,8 +55,8 @@ FROM perf_sessions s CROSS JOIN public.class_types k CROSS JOIN public.rooms r
 WHERE k.name='Benchmark class' AND r.name='Benchmark hall';
 CREATE TEMP TABLE perf_bookings ON COMMIT DROP AS
 SELECT md5('perf-booking:'||s.n||':'||j)::uuid AS id,s.id AS session_id,
-       md5('perf-client:'||((s.n*20+j-1)%10000+1))::uuid AS user_id,
-       md5('perf-member:'||((s.n*20+j-1)%10000+1)||':1')::uuid AS membership_id,
+       md5('perf-client:'||((s.n*20+j-1)%:benchmark_clients+1))::uuid AS user_id,
+       md5('perf-member:'||((s.n*20+j-1)%:benchmark_clients+1)||':1')::uuid AS membership_id,
        s.starts_at,CASE WHEN j<=15 THEN 'attended' WHEN j<=18 THEN 'no_show' ELSE 'cancelled' END AS status
 FROM perf_sessions s CROSS JOIN generate_series(1,20) j;
 INSERT INTO public.class_bookings(id,session_id,user_id,membership_id,status,booked_at,cancelled_at)
