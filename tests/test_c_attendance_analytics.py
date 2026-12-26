@@ -1,4 +1,4 @@
-"""Stage 2 analytics against the actual PostgreSQL schema as fitness_app."""
+"""Интеграционные проверки аналитики посещений и расписания от роли fitness_app."""
 import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -38,7 +38,7 @@ async def fixture():
         row=(await conn.execute(text('SELECT trainer_id,room_id,class_type_id FROM public.class_sessions WHERE id=:id'),{'id':session})).mappings().one()
         trainer,room,kind=row['trainer_id'],row['room_id'],row['class_type_id']
         await conn.execute(text("UPDATE public.class_sessions SET status='completed' WHERE id=:id"),{'id':session})
-        # Second completed session with no bookings, and an excluded cancelled session.
+        # Второе завершённое занятие без бронирований и отменённое занятие, исключённое из отчёта.
         for days,status in ((1,'completed'),(2,'cancelled'),(3,'completed')):
             await conn.execute(text('''INSERT INTO public.class_sessions(trainer_id,room_id,class_type_id,starts_at,ends_at,capacity,status)
                 VALUES (:trainer,:room,:kind,:starts,:ends,12,:status)'''),dict(trainer=trainer,room=room,kind=kind,

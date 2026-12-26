@@ -1,4 +1,4 @@
-"""Booking API. Clients book/cancel their own places; admins can view all."""
+"""API бронирований. Клиенты создают и отменяют свои записи, администраторы видят все."""
 
 from typing import Annotated
 from uuid import UUID

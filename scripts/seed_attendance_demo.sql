@@ -1,5 +1,5 @@
--- Run only after seed_analytics_demo.sql, in an isolated *_demo database as owner.
--- Historical synthetic records are inserted directly, not presented as API actions.
+-- Запускайте после seed_analytics_demo.sql в отдельной БД *_demo от её владельца.
+-- Синтетические исторические записи добавляются напрямую, а не через API.
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 DO $guard$
@@ -73,8 +73,8 @@ SELECT id,session_id,user_id,membership_id,status,booked_at,cancelled_at FROM c2
 INSERT INTO public.visits(id,booking_id,checked_in_at,checked_in_by)
 SELECT md5('fitness-c2-demo:visit:'||id::text)::uuid,id,starts_at,trainer_id FROM c2_bookings
 WHERE status='attended' ON CONFLICT(id) DO NOTHING;
--- Apply only the newly inserted ledger deltas to existing fixture balances.
--- A rerun inserts no debits/credits and therefore does not subtract again.
+-- К существующим остаткам применяются только вновь добавленные изменения журнала.
+-- Повторный запуск не добавляет списания или компенсации и не меняет остатки повторно.
 WITH added AS (
     INSERT INTO public.membership_usage(id,membership_id,booking_id,delta,reason,created_at)
     SELECT md5('fitness-c2-demo:debit:'||id::text)::uuid,membership_id,id,-1,

@@ -1,4 +1,4 @@
-"""Dependency injection for the trainer specializations service."""
+"""Подключение сервиса специализаций тренеров через зависимости FastAPI."""
 
 from collections.abc import Callable
 

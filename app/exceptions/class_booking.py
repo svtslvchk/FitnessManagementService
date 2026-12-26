@@ -1,4 +1,4 @@
-"""Domain exceptions for reserving, cancelling, and listing class bookings."""
+"""Предметные исключения при создании, отмене и получении бронирований."""
 
 
 class BookingNotFoundError(Exception):
@@ -10,4 +10,4 @@ class BookingConflictError(Exception):
 
 
 class BookingRetryError(BookingConflictError):
-    """Concurrent booking changes require the caller to retry safely."""
+    """При конкурентном изменении бронирований операцию необходимо безопасно повторить."""

@@ -1,4 +1,4 @@
-"""Stage 2 analytics queries. All interpolated identifiers are internal allowlists."""
+"""Аналитика посещений и расписания. Подставляемые идентификаторы берутся только из внутренних списков допустимых значений."""
 _FROM = "(CAST(CAST(:date_from AS date) AS timestamp) AT TIME ZONE 'UTC')"
 _TO = "(CAST(CAST(:date_to AS date) AS timestamp) AT TIME ZONE 'UTC')"
 _FILTER = '''(CAST(:trainer_id AS uuid) IS NULL OR trainer_id=CAST(:trainer_id AS uuid))
@@ -62,7 +62,7 @@ class AttendanceAnalyticsQueries:
             GROUP BY 1,2 ORDER BY visits DESC,weekday,hour''',date_from=date_from,date_to=date_to,**filters)
 
     async def session_groups(self, date_from, date_to, dimension, **filters):
-        # Only known dimensions; names resolved after aggregation (no fan-out).
+        # Группировка по допустимым измерениям; названия получаются после агрегации без размножения строк.
         key, table, pk, name, metric = {
             'trainer': ('trainer_id','users','id','full_name','visits'),
             'room': ('room_id','rooms','id','name','reservation_percent'),

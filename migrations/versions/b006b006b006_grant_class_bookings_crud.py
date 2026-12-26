@@ -1,7 +1,7 @@
-"""Allow the application to reserve/cancel bookings but NOT debit visits.
+"""Разрешение роли приложения создавать и отменять бронирования без списания посещений.
 
-Revision ID: b006b006b006
-Revises: b005b005b005
+Ревизия: b006b006b006
+Предыдущая ревизия: b005b005b005
 """
 
 from alembic import op
@@ -13,15 +13,15 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Full read is required to fetch/lock booking row and render API responses.
+    # Полное чтение необходимо для получения и блокировки бронирования и формирования ответов API.
     op.execute("GRANT SELECT ON public.class_bookings TO fitness_app")
     op.execute(
         "GRANT INSERT (session_id, user_id, membership_id, status), "
         "UPDATE (status, cancelled_at) ON public.class_bookings TO fitness_app"
     )
-    # Booking needs a membership lock to serialize with A's freeze/purchase.
-    # App role must NOT receive UPDATE on memberships: use a narrow SECURITY DEFINER
-    # function owned by fitness_migrator and execute in the caller's transaction.
+    # Бронированию нужна блокировка абонемента для согласования с заморозкой и покупкой.
+    # Роль приложения не получает UPDATE на memberships: используется ограниченная функция SECURITY DEFINER,
+    # принадлежащая fitness_migrator и выполняемая в транзакции вызывающего кода.
     op.execute("""
         CREATE FUNCTION public.lock_membership_for_booking(
             p_user uuid, p_membership uuid DEFAULT NULL
@@ -48,7 +48,7 @@ def upgrade() -> None:
     """)
     op.execute("REVOKE ALL ON FUNCTION public.lock_membership_for_booking(uuid, uuid) FROM PUBLIC")
     op.execute("GRANT EXECUTE ON FUNCTION public.lock_membership_for_booking(uuid, uuid) TO fitness_app")
-    # No DELETE, no write access to membership_usage, visits or memberships.visits_left.
+    # Без DELETE и прав записи в membership_usage, visits или memberships.visits_left.
 
 
 def downgrade() -> None:

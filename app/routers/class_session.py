@@ -1,4 +1,4 @@
-"""Read schedules and manage future group sessions."""
+"""Просмотр расписания и управление будущими групповыми занятиями."""
 
 from datetime import datetime
 from typing import Annotated
@@ -122,7 +122,7 @@ async def update_class_session(
     dependencies=[Depends(require_admin)],
 )
 async def cancel_class_session(session_id: UUID, service: BookingsDep) -> ClassSessionReadSchema:
-    """Cancel the session and its active bookings in the same DB transaction."""
+    """Отмена занятия и его активных бронирований в одной транзакции БД."""
     try:
         return await service.cancel_session_by_club(session_id)
     except BookingRetryError as error:

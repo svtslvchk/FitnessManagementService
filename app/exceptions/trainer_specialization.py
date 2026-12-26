@@ -1,17 +1,17 @@
-"""Domain exceptions for trainer specialization management."""
+"""Предметные исключения при управлении специализациями тренеров."""
 
 
 class TrainerSpecializationAlreadyExistsError(Exception):
-    """The trainer already holds this specialization."""
+    """У тренера уже есть эта специализация."""
 
 
 class TrainerSpecializationNotFoundError(Exception):
-    """No link exists for the selected trainer and class type."""
+    """Связь между выбранным тренером и видом занятия отсутствует."""
 
 
 class TrainerSpecializationInUseError(Exception):
-    """A session references this specialization; removing it would break history."""
+    """На специализацию ссылается занятие; удаление нарушит сохранность истории."""
 
 
 class InactiveClassTypeError(Exception):
-    """Cannot assign an inactive class type to a trainer."""
+    """Нельзя назначить тренеру неактивный вид занятия."""

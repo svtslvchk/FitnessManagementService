@@ -1,4 +1,4 @@
--- PostgreSQL owner only. Synthetic data, never production. Run with psql -v ON_ERROR_STOP=1.
+-- Только для владельца отдельной БД PostgreSQL. Синтетические данные; запуск через psql -v ON_ERROR_STOP=1.
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 DO $guard$
@@ -52,7 +52,7 @@ BEGIN
 END;
 $guard$;
 
--- Historical fixture rows, not fabricated API actions. Initial old prices and final catalogue prices agree.
+-- Исторические контрольные данные добавляются напрямую; начальные и итоговые цены согласованы с историей.
 INSERT INTO public.plan_price_history (plan_id, old_price, new_price, changed_by, changed_at)
 SELECT p.id, h.old_price, h.new_price, md5('fitness-c-demo:admin')::uuid,
        a.ts - h.days_ago * interval '24 hours'

@@ -1,4 +1,4 @@
-"""Link trainers to class types without changing users or scheduling history."""
+"""Назначение специализаций без изменения пользователей и истории расписания."""
 
 from collections.abc import Callable
 from uuid import UUID
@@ -23,7 +23,7 @@ from app.schemas.trainer_specialization import (
 
 
 def _constraint_is(error: IntegrityError, sqlstate: str, constraint: str) -> bool:
-    # asyncpg exceptions can be nested under SQLAlchemy's adapter exceptions.
+    # Исключения asyncpg могут быть вложены в исключения адаптера SQLAlchemy.
     pending: list[object] = [error.orig]
     seen: set[int] = set()
     while pending:
@@ -65,7 +65,7 @@ class TrainerSpecializationService:
                     and uow.class_types is not None
                     and uow.trainer_specializations is not None
                 )
-                # Lock user -> trainer -> class type -> specialization.
+                # Порядок блокировок: пользователь → тренер → вид занятия → специализация.
                 user = await uow.users.get_by_id_for_update(trainer_id)
                 if user is None:
                     raise TrainerNotFoundError(trainer_id)
@@ -128,22 +128,22 @@ class TrainerSpecializationService:
                     uow.users is not None and uow.trainers is not None
                     and uow.trainer_specializations is not None
                 )
-                # Lock the user first, consistent with trainer profile operations.
+                # Сначала блокируем пользователя, как и при работе с профилями тренеров.
                 user = await uow.users.get_by_id_for_update(trainer_id)
                 if user is None:
                     raise TrainerNotFoundError(trainer_id)
                 if await uow.trainers.get_by_id_for_update(trainer_id) is None:
                     raise TrainerNotFoundError(trainer_id)
                 repo = uow.trainer_specializations
-                # User/trainer rows are already locked. Avoid FOR UPDATE on the
-                # link: fitness_app has DELETE but not UPDATE privileges here.
+                # Строки пользователя и тренера уже заблокированы; не используем FOR UPDATE
+                # для связи, так как у fitness_app есть DELETE, но нет UPDATE.
                 link = await repo.get_by_pair(trainer_id, class_type_id)
                 if link is None:
                     raise TrainerSpecializationNotFoundError((trainer_id, class_type_id))
                 await repo.delete(link)
                 await uow.commit()
         except IntegrityError as error:
-            # PostgreSQL RESTRICT FK protects *all* related sessions, including history.
+            # Внешний ключ PostgreSQL с RESTRICT защищает все связанные занятия, включая историю.
             if _constraint_is(error, "23503", "fk_session_trainer_specialization"):
                 raise TrainerSpecializationInUseError((trainer_id, class_type_id)) from error
             raise

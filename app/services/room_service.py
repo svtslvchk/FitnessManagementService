@@ -1,4 +1,4 @@
-"""Use cases and business rules for training rooms."""
+"""Бизнес-операции и правила для залов."""
 
 from collections.abc import Callable
 

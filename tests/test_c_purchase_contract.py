@@ -1,4 +1,4 @@
-"""C integration checks for deployment and transaction edge cases."""
+"""Интеграционные проверки развёртывания и граничных случаев транзакций."""
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -63,7 +63,7 @@ async def test_c_payment_failure_also_rolls_back_old_status_reconciliation():
             with pytest.raises(IntegrityError):
                 await service().purchase_membership(buyer, MembershipPurchaseSchema(plan_id=plan, payment_method="cash"))
             async with UnitOfWork(session_factory) as uow:
-                # Query the stored status, rather than the effective status from a read DTO.
+                # Проверяем сохранённый статус, а не вычисляемый статус из схемы ответа.
                 assert (await uow.memberships.get_by_id(old)).status == "active"
                 assert await uow.memberships.count_by_user_id(buyer, as_of=datetime.now(UTC)) == 1
                 assert await uow.payments.count_by_user_id(buyer) == 0

@@ -1,5 +1,5 @@
--- Read-only catalogue and invariant audit for an isolated *_demo / *_test database.
--- Run as database administrator; no row identifiers or personal data are emitted.
+-- Проверка системного каталога и инвариантов без изменения данных в отдельной БД *_demo или *_test.
+-- Запускается от администратора БД; идентификаторы записей и персональные данные не выводятся.
 \set ON_ERROR_STOP on
 \pset pager off
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;

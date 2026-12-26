@@ -1,4 +1,4 @@
-"""Manage specializations using the trainer's UUID and a class-type ID."""
+"""Управление специализациями по UUID тренера и идентификатору вида занятия."""
 
 from typing import Annotated
 from uuid import UUID

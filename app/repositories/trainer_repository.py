@@ -1,4 +1,4 @@
-"""SQLAlchemy access to trainer profiles; never commits."""
+"""Доступ к профилям тренеров через SQLAlchemy без фиксации транзакций в репозитории."""
 
 from collections.abc import Mapping
 from uuid import UUID
@@ -43,7 +43,7 @@ class TrainerRepository:
         )
 
     async def get_by_id_for_update(self, user_id: UUID) -> Trainer | None:
-        # The service first locks the User, then this Trainer row.
+        # Сервис сначала блокирует пользователя, затем строку тренера.
         return await self.session.scalar(
             select(Trainer).options(raiseload("*"))
             .where(Trainer.user_id == user_id)

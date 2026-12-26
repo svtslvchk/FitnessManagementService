@@ -1,4 +1,4 @@
-"""Validation tests that do not require a database."""
+"""Проверки валидации без подключения к БД."""
 
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4

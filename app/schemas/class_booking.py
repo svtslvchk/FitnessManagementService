@@ -1,4 +1,4 @@
-"""Client reservations; booking a session reserves but never debits a visit."""
+"""Схемы бронирований клиентов: запись резервирует посещение, но не списывает его."""
 
 from datetime import datetime
 from typing import Literal

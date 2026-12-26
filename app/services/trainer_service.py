@@ -1,4 +1,4 @@
-"""Use cases for trainer profiles. Account creation belongs to module A (users)."""
+"""Бизнес-операции с профилями тренеров. Учётные записи создаёт модуль пользователей."""
 
 from collections.abc import Callable
 from uuid import UUID
@@ -62,7 +62,7 @@ class TrainerService:
         try:
             async with self.uow_factory() as uow:
                 assert uow.users is not None and uow.trainers is not None
-                # User comes first in the global lock order.
+                # Пользователь блокируется первым в общем порядке блокировок.
                 user = await uow.users.get_by_id_for_update(data.user_id)
                 if user is None:
                     raise UserNotFoundError(data.user_id)

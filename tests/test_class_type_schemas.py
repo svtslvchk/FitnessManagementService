@@ -1,4 +1,4 @@
-"""Validation tests for the class type catalogue."""
+"""Проверки валидации справочника видов занятий."""
 
 import pytest
 from pydantic import ValidationError

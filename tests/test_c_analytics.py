@@ -1,4 +1,4 @@
-"""Stage 1 integration checks against a dedicated PostgreSQL database and fitness_app."""
+"""Интеграционные проверки финансовой аналитики и абонементов в отдельной БД PostgreSQL от роли fitness_app."""
 import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -115,7 +115,7 @@ def test_clients_registration_and_membership_status_expiration():
     with TestClient(app) as client:
         before = get(client, "/clients/summary", h, PERIOD)
         async def register():
-            # A unique isolated registration period; compare deltas, not global test DB counts.
+            # Используем отдельный интервал регистрации и сравниваем изменения, а не общие счётчики тестовой БД.
             async with database_owner() as engine, engine.begin() as conn:
                 await conn.execute(text("UPDATE public.users SET created_at=:ts WHERE id=:uid"),
                                    {"ts": datetime(2098, 2, 1, tzinfo=UTC), "uid": buyer})
@@ -147,7 +147,7 @@ def test_price_history_and_snapshot_refresh():
         changes = get(client, "/plans/price-history", h, params)
         assert changes["total"] == 1 and Decimal(changes["items"][0]["new_price"]) == 5000
         assert get(client, "/plans/price-history", h, {**params, "offset":1})["items"] == []
-        # Refresh after a new successful purchase; live changes immediately, snapshot only on refresh.
+        # После покупки текущий отчёт меняется сразу, снимок — только при обновлении.
         assert client.post(BASE + "/refresh", headers=h).status_code == 200
         before = get(client, "/finance/monthly-snapshot", h, PERIOD)
         asyncio.run(add_purchase(buyer, plan, datetime(2098,2,2,tzinfo=UTC), "555.25"))

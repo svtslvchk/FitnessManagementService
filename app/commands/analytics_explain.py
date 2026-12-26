@@ -1,4 +1,4 @@
-"""Measure the real analytics SELECT statements as fitness_app on a demo/test DB."""
+"""Измерение времени выполнения аналитических запросов от роли fitness_app на отдельной демонстрационной или тестовой БД."""
 import argparse
 import asyncio
 from datetime import date

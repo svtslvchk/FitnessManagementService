@@ -1,9 +1,8 @@
-"""Grant room write permissions to the application role.
+"""Выдача роли приложения прав на изменение залов.
 
-Revision ID: b001b001b001
-Revises: 2c734910fa62
-
-SELECT permission already comes from migrator default privileges (01_roles.sh).
+Ревизия: b001b001b001
+Предыдущая ревизия: 2c734910fa62
+Право SELECT предоставлено настройками прав по умолчанию для мигратора (01_roles.sh).
 """
 
 from alembic import op

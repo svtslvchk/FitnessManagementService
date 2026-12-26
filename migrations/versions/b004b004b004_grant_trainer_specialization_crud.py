@@ -1,10 +1,9 @@
-"""Allow the application role to link trainers with class types.
+"""Разрешение роли приложения управлять специализациями тренеров.
 
-Revision ID: b004b004b004
-Revises: b003b003b003
-
-Application SELECT rights are already provided by role default grants.
-DELETE is restricted by the class_sessions composite FK.
+Ревизия: b004b004b004
+Предыдущая ревизия: b003b003b003
+Право SELECT уже предоставлено настройками прав роли приложения по умолчанию.
+Удаление ограничено составным внешним ключом class_sessions.
 """
 
 from alembic import op

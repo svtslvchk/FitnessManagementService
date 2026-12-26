@@ -1,4 +1,4 @@
-"""Read-only attendance, booking and schedule analytics; no business writes."""
+"""Аналитика посещений, бронирований и расписания без изменения бизнес-данных."""
 from alembic import op
 
 revision = 'cb8e4a126f05'

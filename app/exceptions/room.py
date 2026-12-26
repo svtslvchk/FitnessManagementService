@@ -1,4 +1,4 @@
-"""Domain exceptions for rooms (HTTP details are handled by the router)."""
+"""Предметные исключения для залов; HTTP-ответы формируются в маршрутизаторе."""
 
 
 class RoomNotFoundError(Exception):
@@ -14,5 +14,5 @@ class RoomCapacityConflictError(Exception):
 
 
 class RoomInactiveError(Exception):
-    """Reserved for the class scheduling module."""
+    """Исключение предусмотрено для модуля расписания."""
     pass

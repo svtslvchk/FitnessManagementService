@@ -1,4 +1,4 @@
-"""Behavioral tests for specialization links, using in-memory fakes."""
+"""Проверки работы со специализациями с имитацией репозиториев в памяти."""
 
 from uuid import uuid4
 

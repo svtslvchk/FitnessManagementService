@@ -1,4 +1,4 @@
-"""Request contracts for the trainer specializations API."""
+"""Проверки схем запросов API специализаций тренеров."""
 
 import pytest
 from pydantic import ValidationError

@@ -1,4 +1,4 @@
-"""Dependency injection for the class type service."""
+"""Подключение сервиса видов занятий через зависимости FastAPI."""
 
 from collections.abc import Callable
 

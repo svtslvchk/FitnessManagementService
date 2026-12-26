@@ -1,4 +1,4 @@
-"""Fast unit tests: no Docker/PostgreSQL required."""
+"""Модульные проверки без Docker и PostgreSQL."""
 
 from collections.abc import Mapping
 

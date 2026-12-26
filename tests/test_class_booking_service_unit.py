@@ -1,6 +1,6 @@
-"""Focused tests for booking rules, lock order and transaction ownership.
+"""Модульные проверки правил бронирования, порядка блокировок и управления транзакциями.
 
-These are in-memory unit tests. PostgreSQL concurrency must ALSO be tested by C.
+Конкурентный доступ к PostgreSQL дополнительно проверяется интеграционными тестами.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -320,7 +320,7 @@ async def test_club_cancel_atomic_and_lock_order():
 async def test_club_cancel_refuses_concurrent_booking_snapshot():
     uow = FakeUow()
     _, _, session_id = setup_data(uow)
-    # First read returns no rows; second read introduces another booking.
+    # Первое чтение не возвращает строк, при втором появляется ещё одно бронирование.
     responses = [[], [ClassBooking(
         id=uuid4(), session_id=session_id, user_id=uuid4(), membership_id=uuid4(),
         status="booked", booked_at=NOW, cancelled_at=None,

@@ -1,4 +1,4 @@
-"""Fast class type service tests without Docker/PostgreSQL."""
+"""Модульные проверки сервиса видов занятий без Docker и PostgreSQL."""
 
 from collections.abc import Mapping
 

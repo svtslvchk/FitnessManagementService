@@ -1,4 +1,4 @@
-"""Domain exceptions for scheduling and managing group sessions."""
+"""Предметные исключения при составлении расписания и управлении групповыми занятиями."""
 
 
 class ClassSessionNotFoundError(Exception):
@@ -6,24 +6,24 @@ class ClassSessionNotFoundError(Exception):
 
 
 class SessionInvalidScheduleError(Exception):
-    """The interval is invalid, in the past, or can no longer be changed."""
+    """Интервал некорректен, находится в прошлом или уже не может быть изменён."""
 
 
 class SessionUnavailableResourceError(Exception):
-    """Room, trainer, user account, class type or specialization is unavailable."""
+    """Зал, тренер, учётная запись, вид занятия или специализация недоступны."""
 
 
 class SessionCapacityError(Exception):
-    """Session capacity exceeds the selected room capacity."""
+    """Вместимость занятия превышает вместимость выбранного зала."""
 
 
 class SessionOverlapError(Exception):
-    """The room or trainer already has a session at that time."""
+    """Зал или тренер уже занят в этот интервал."""
 
 
 class SessionHasBookingsError(Exception):
-    """Changes require coordinated handling of already-created bookings."""
+    """Изменения требуют согласованной обработки существующих бронирований."""
 
 
 class SessionStatusConflictError(Exception):
-    """A session's status cannot undergo the requested transition."""
+    """Недопустимый переход статуса занятия."""

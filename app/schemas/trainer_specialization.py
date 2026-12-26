@@ -1,4 +1,4 @@
-"""API contracts for the many-to-many trainer/class-type specialization links."""
+"""Схемы API связей многие-ко-многим между тренерами и видами занятий."""
 
 from uuid import UUID
 

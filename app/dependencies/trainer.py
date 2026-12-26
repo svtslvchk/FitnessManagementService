@@ -1,4 +1,4 @@
-"""FastAPI dependency for the trainer management service."""
+"""Подключение сервиса управления тренерами через зависимости FastAPI."""
 
 from collections.abc import Callable
 

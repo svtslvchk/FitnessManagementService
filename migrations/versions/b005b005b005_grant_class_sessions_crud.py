@@ -1,9 +1,8 @@
-"""Grant restricted access for scheduling sessions.
+"""Выдача ограниченных прав для управления расписанием.
 
-Revision ID: b005b005b005
-Revises: b004b004b004
-
-Booking/attendance operations are NOT granted in this migration.
+Ревизия: b005b005b005
+Предыдущая ревизия: b004b004b004
+Эта миграция не выдаёт права на операции бронирований и посещений.
 """
 
 from alembic import op

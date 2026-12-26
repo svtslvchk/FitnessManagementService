@@ -1,4 +1,4 @@
--- Check immediately after seeding, before modifying demo rows through Swagger.
+-- Проверка сразу после наполнения БД, до изменения демонстрационных данных через Swagger.
 DO $check$
 DECLARE
     v_count bigint;

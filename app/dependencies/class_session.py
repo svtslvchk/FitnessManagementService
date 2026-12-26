@@ -1,4 +1,4 @@
-"""Resolve the session scheduling service through the existing UoW factory."""
+"""Получение сервиса расписания через фабрику Unit of Work."""
 
 from collections.abc import Callable
 

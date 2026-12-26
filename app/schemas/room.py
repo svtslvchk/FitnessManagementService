@@ -1,4 +1,4 @@
-"""Request and response contracts for the room catalogue."""
+"""Схемы запросов и ответов справочника залов."""
 
 from typing import Annotated, Literal
 

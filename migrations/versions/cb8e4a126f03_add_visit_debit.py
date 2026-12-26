@@ -1,4 +1,4 @@
-"""Atomic visit debit for the attendance workflow (proposed B/C contract)."""
+"""Атомарное списание посещения при учёте посещаемости."""
 
 from alembic import op
 
@@ -35,7 +35,7 @@ def upgrade() -> None:
                 RAISE EXCEPTION USING ERRCODE = 'FM125', MESSAGE = 'Booking not found';
             END IF;
 
-            -- Same order as compensation and booking workflows.
+            -- Порядок блокировок совпадает с операциями компенсации и бронирования.
             PERFORM 1 FROM public.users u WHERE u.id = v_owner FOR UPDATE;
             IF NOT FOUND THEN
                 RAISE EXCEPTION USING ERRCODE = 'FM126', MESSAGE = 'Booking owner changed';
@@ -71,7 +71,7 @@ def upgrade() -> None:
                 RAISE EXCEPTION USING ERRCODE = 'FM127', MESSAGE = 'Visit write-off not allowed';
             END IF;
 
-            -- Repeat returns the original debit even after compensation, as in B's service.
+            -- Повторный вызов возвращает исходное списание даже после компенсации.
             SELECT u.* INTO v_debit FROM public.membership_usage u
                 WHERE u.booking_id = p_booking AND u.delta = -1 FOR UPDATE;
             IF FOUND THEN

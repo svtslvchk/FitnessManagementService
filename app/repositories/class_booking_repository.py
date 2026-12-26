@@ -1,4 +1,4 @@
-"""Booking persistence. Locks are taken by services in project-wide order."""
+"""Работа с бронированиями. Сервисы устанавливают блокировки в едином порядке."""
 
 from datetime import datetime
 from typing import Literal
@@ -17,10 +17,9 @@ class ClassBookingRepository:
         self.session = session
 
     async def lock_membership(self, user_id: UUID, membership_id: UUID | None = None) -> UUID | None:
-        """Lock a membership row through a restricted DB function, not UPDATE grants.
+        """Блокировка строки абонемента через функцию БД с ограниченными правами, без выдачи UPDATE.
 
-        The function runs as the schema owner and takes a row FOR UPDATE lock
-        within the caller's SAME transaction; it returns only a UUID.
+        Функция выполняется от владельца схемы, устанавливает FOR UPDATE в той же транзакции вызывающего кода и возвращает только UUID.
         """
         return await self.session.scalar(
             text(

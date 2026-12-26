@@ -1,7 +1,7 @@
-"""Atomic booking operations. Never change visits_left or membership_usage here.
+"""Атомарные операции бронирования без изменения visits_left и membership_usage.
 
-Lock order: users -> class_sessions -> memberships -> class_bookings.
-A's membership repository owns membership status and reservation count readers.
+Порядок блокировок: users → class_sessions → memberships → class_bookings.
+Статус абонемента и число резервов предоставляет репозиторий абонементов.
 """
 
 from collections.abc import Callable
@@ -138,7 +138,7 @@ class ClassBookingService:
             async with self.uow_factory() as uow:
                 assert (uow.users is not None and uow.class_sessions is not None
                         and uow.memberships is not None and uow.class_bookings is not None)
-                # Non-locking lookup for identifiers ONLY (no decisions based on the snapshot).
+                # Чтение без блокировки только для получения идентификаторов, не для принятия решений.
                 snapshot = await uow.class_bookings.get_by_id(booking_id)
                 if snapshot is None or snapshot.user_id != client_id:
                     raise BookingNotFoundError(booking_id)
@@ -159,7 +159,7 @@ class ClassBookingService:
                         or membership is None or membership.user_id != client_id):
                     raise BookingRetryError("Booking changed concurrently")
                 if row.status == "cancelled":
-                    return _read(row)  # idempotent, no further debit or audit write
+                    return _read(row)  # Повторный вызов не создаёт списание или запись аудита.
                 if row.status != "booked":
                     raise BookingConflictError("Only active reservations can be cancelled")
                 if session.status != "scheduled" or now > session.starts_at - timedelta(hours=2):
@@ -172,17 +172,17 @@ class ClassBookingService:
             _translate_database_error(error)
 
     async def cancel_session_by_club(self, session_id: UUID) -> ClassSessionReadSchema:
-        """Atomically cancel scheduled session and all its booked reservations.
+        """Атомарная отмена запланированного занятия и всех его активных бронирований.
 
-        Membership debit stays untouched; only 'booked' holds a reservation.
-        Detect new bookings between snapshot and session lock, then ask for retry.
+        Списания не изменяются; посещение резервируют только записи со статусом booked.
+        Если между чтением и блокировкой занятия появились новые бронирования, операцию нужно повторить.
         """
         now = self.clock()
         try:
             async with self.uow_factory() as uow:
                 assert (uow.users is not None and uow.class_sessions is not None
                         and uow.memberships is not None and uow.class_bookings is not None)
-                # Look up IDs before locking, then lock users in sorted UUID order.
+                # Сначала получаем идентификаторы, затем блокируем пользователей в порядке UUID.
                 snapshot = await uow.class_bookings.get_booked_for_session(session_id)
                 for user_id in sorted({row.user_id for row in snapshot}):
                     if await uow.users.get_by_id_for_update(user_id) is None:

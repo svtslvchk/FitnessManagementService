@@ -1,4 +1,4 @@
-"""Optimize membership analytics and date-range access paths."""
+"""Оптимизация аналитики абонементов и доступа к данным по интервалам дат."""
 from alembic import op
 
 revision = "cb8e4a126f06"
@@ -8,7 +8,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Preserve the view contract and privileges; mirror canonical status semantics.
+    # Сохраняем состав представления, права и канонические правила определения статуса.
     op.execute("""
         CREATE OR REPLACE VIEW public.c_analytics_memberships AS
         SELECT m.id, m.user_id, m.plan_id, m.starts_at, m.expires_at,

@@ -1,4 +1,4 @@
-"""Business failures of trainer profile operations."""
+"""Ошибки бизнес-операций с профилями тренеров."""
 
 
 class TrainerNotFoundError(Exception):
@@ -10,8 +10,8 @@ class TrainerAlreadyExistsError(Exception):
 
 
 class InvalidTrainerAccountError(Exception):
-    """The referenced user does not have a trainer role."""
+    """У указанного пользователя нет роли тренера."""
 
 
 class InactiveTrainerAccountError(Exception):
-    """An inactive user cannot become an available trainer."""
+    """Неактивный пользователь не может стать доступным тренером."""

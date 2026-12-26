@@ -1,4 +1,4 @@
-"""API contracts for scheduled group sessions (timezone-aware timestamps)."""
+"""Схемы API групповых занятий с учётом часовых поясов."""
 
 from datetime import datetime
 from typing import Annotated, Literal
@@ -27,7 +27,7 @@ class ClassSessionCreateSchema(BaseModel):
     trainer_id: UUID
     room_id: Id
     starts_at: AwareDatetime
-    ends_at: AwareDatetime | None = None  # defaults to class type duration
+    ends_at: AwareDatetime | None = None  # По умолчанию используется длительность вида занятия.
     capacity: Capacity
 
     @model_validator(mode="after")

@@ -1,4 +1,4 @@
-"""SQLAlchemy access to the class_types table; never commits a transaction."""
+"""Доступ к таблице class_types через SQLAlchemy без фиксации транзакций в репозитории."""
 
 from collections.abc import Mapping
 

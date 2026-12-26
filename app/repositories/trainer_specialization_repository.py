@@ -1,4 +1,4 @@
-"""Persistence for trainer/class-type links; no commits in repositories."""
+"""Работа со связями тренеров и видов занятий без фиксации транзакций в репозитории."""
 
 from uuid import UUID
 

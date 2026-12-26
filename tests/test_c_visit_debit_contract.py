@@ -1,4 +1,4 @@
-"""Exercise the SQL boundary as fitness_app, without the unmerged B endpoints."""
+"""Проверка списания посещений на уровне SQL от роли fitness_app."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
@@ -77,7 +77,7 @@ async def test_c_check_in_prepared_visit():
     case = await seed_case(remaining=1)
     start = datetime.now(UTC) - timedelta(minutes=5)
     booking = await seed_booking(case, start, status="attended")
-    # The actual Visit INSERT is B's future integration, not granted to fitness_app here.
+    # Для контрольной записи посещения используем владельца БД: у fitness_app нет прямого INSERT.
     async with database_owner() as engine, engine.begin() as conn:
         await conn.execute(text(
             "INSERT INTO public.visits (booking_id, checked_in_by, checked_in_at) "
@@ -93,7 +93,7 @@ async def test_c_debit_and_booking_status_rollback_together():
     booking = await seed_booking(case, datetime.now(UTC) - timedelta(hours=2))
     with pytest.raises(RuntimeError, match="workflow failed"):
         async with session_factory() as session, session.begin():
-            # Match B's lock order before changing the booking.
+            # Перед изменением бронирования соблюдаем общий порядок блокировок.
             await session.execute(text("SELECT id FROM public.users WHERE id=:id FOR UPDATE"), {"id": case.buyer})
             await session.execute(text("""
                 SELECT s.id FROM public.class_sessions s JOIN public.class_bookings b ON b.session_id=s.id

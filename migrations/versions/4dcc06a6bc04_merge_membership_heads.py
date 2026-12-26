@@ -1,4 +1,4 @@
-"""Join the membership compensation and booking/SQL migration chains."""
+"""Объединение веток миграций компенсаций посещений и бронирований."""
 
 
 revision = "4dcc06a6bc04"

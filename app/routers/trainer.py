@@ -1,4 +1,4 @@
-"""HTTP API for trainer profiles; account management stays in /users/trainers."""
+"""HTTP API профилей тренеров; учётные записи управляются через /users/trainers."""
 
 from typing import Annotated
 from uuid import UUID

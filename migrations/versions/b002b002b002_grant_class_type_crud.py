@@ -1,9 +1,8 @@
-"""Grant class type write permissions to the application role.
+"""Выдача роли приложения прав на изменение видов занятий.
 
-Revision ID: b002b002b002
-Revises: b001b001b001
-
-SELECT permission already comes from migrator default privileges (01_roles.sh).
+Ревизия: b002b002b002
+Предыдущая ревизия: b001b001b001
+Право SELECT предоставлено настройками прав по умолчанию для мигратора (01_roles.sh).
 """
 
 from alembic import op

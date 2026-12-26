@@ -1,4 +1,4 @@
-"""Read-only financial and membership analytics, plus an explicit snapshot refresh."""
+"""Финансовая аналитика и аналитика абонементов для чтения с явным обновлением снимка."""
 from alembic import op
 
 revision = "cb8e4a126f04"
@@ -58,7 +58,7 @@ def upgrade() -> None:
                            WHERE u.id = p_admin AND u.role = 'admin' AND u.is_active) THEN
                 RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Active administrator required';
             END IF;
-            -- Serialize refreshes. The timestamp and the snapshot commit together.
+            -- Последовательное обновление снимков; время обновления и снимок фиксируются вместе.
             PERFORM 1 FROM public.c_analytics_snapshot_meta WHERE singleton FOR UPDATE;
             REFRESH MATERIALIZED VIEW public.c_analytics_monthly_snapshot;
             UPDATE public.c_analytics_snapshot_meta SET refreshed_at = clock_timestamp()

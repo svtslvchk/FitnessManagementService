@@ -1,4 +1,4 @@
-"""Fast domain tests with fake repositories (no PostgreSQL required)."""
+"""Модульные проверки бизнес-правил с имитацией репозиториев, без PostgreSQL."""
 
 from uuid import uuid4
 
@@ -191,7 +191,7 @@ async def test_nonadmins_only_get_available_active_trainers():
     carl = user(uow, name="Carl", active=False)
     for person in (anna, bob):
         await service.create_trainer(TrainerCreateSchema(user_id=person.id))
-    # Account deactivated after profile creation, by module A.
+    # Учётная запись деактивирована после создания профиля.
     carl.is_active = True
     await service.create_trainer(TrainerCreateSchema(user_id=carl.id))
     carl.is_active = False

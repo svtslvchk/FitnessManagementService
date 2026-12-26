@@ -22,7 +22,7 @@ class AnalyticsService:
             key: row[f"{prefix}_{key}"] for key in FinanceTotals.model_fields
         }) for prefix in ("current", "previous"))
         delta = current.net_revenue - previous.net_revenue
-        # When the base is zero, a relative change has no defined value.
+        # При нулевой базе относительное изменение не определено.
         percent = ((delta * 100 / abs(previous.net_revenue)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                    if previous.net_revenue else None)
         return FinanceComparison(

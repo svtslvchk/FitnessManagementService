@@ -1,4 +1,4 @@
-"""Atomic membership purchase through the application database role."""
+"""Атомарная покупка абонемента через роль приложения."""
 
 from alembic import op
 
@@ -31,7 +31,7 @@ def upgrade() -> None:
                 RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid payment method';
             END IF;
 
-            -- Shared lock order with lifecycle operations: user, then membership.
+            -- Общий порядок блокировок с операциями жизненного цикла: пользователь, затем абонемент.
             PERFORM 1 FROM public.users u
                 WHERE u.id = p_client AND u.role = 'client' AND u.is_active
                 FOR UPDATE;
@@ -43,7 +43,7 @@ def upgrade() -> None:
                 WHERE m.user_id = p_client AND m.status IN ('active', 'frozen')
                 FOR UPDATE;
 
-            -- Lock the entire plan snapshot against concurrent price/catalog updates.
+            -- Блокируем тариф, чтобы конкурентное изменение цены или параметров не повлияло на снимок.
             SELECT p.* INTO v_plan FROM public.membership_plans p
                 WHERE p.id = p_plan FOR SHARE;
             IF NOT FOUND THEN
@@ -62,7 +62,7 @@ def upgrade() -> None:
                 UPDATE public.memberships m SET status = v_status WHERE m.id = v_old.id;
             END IF;
 
-            -- Keep timestamps representable by Python's datetime as well as PostgreSQL.
+            -- Даты должны быть представимы как в PostgreSQL, так и в Python datetime.
             IF v_plan.duration_days > extract(epoch FROM (
                 TIMESTAMPTZ '9999-12-31 23:59:59.999999+00' - v_at
             )) / 86400 THEN
@@ -85,8 +85,8 @@ def upgrade() -> None:
                 v_membership_id, 'purchase', v_plan.price, p_method, 'succeeded'
             ) RETURNING id INTO v_payment_id;
 
-            -- No exception swallowing or commit: failure of payment rolls back both writes
-            -- and any reconciliation of the previous membership in the caller's transaction.
+            -- Исключения не подавляются, транзакция не фиксируется: ошибка оплаты откатывает обе записи
+            -- и изменения предыдущего абонемента в транзакции вызывающего кода.
             RETURN QUERY SELECT v_membership_id, v_payment_id;
         END;
         $f$

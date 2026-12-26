@@ -1,4 +1,4 @@
-"""Resolve booking service through the team's shared UoW factory."""
+"""Получение сервиса бронирований через общую фабрику Unit of Work."""
 
 from collections.abc import Callable
 

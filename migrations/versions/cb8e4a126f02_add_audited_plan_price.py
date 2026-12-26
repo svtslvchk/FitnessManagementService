@@ -1,4 +1,4 @@
-"""Audited plan price changes with a trigger protecting price history."""
+"""Аудит изменения цен тарифов и защита истории цен триггером."""
 
 from alembic import op
 
@@ -24,8 +24,8 @@ def upgrade() -> None:
                 RETURN NEW;
             END IF;
             v_actor := NULLIF(current_setting('fitness.price_changed_by', true), '')::uuid;
-            -- An owner/migrator maintenance UPDATE has no application actor.
-            -- Still record the price change; changed_by is nullable by schema.
+            -- При административном UPDATE от владельца или мигратора нет пользователя приложения.
+            -- Изменение цены всё равно записывается; поле changed_by допускает NULL.
             IF v_actor IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM public.users u
                 WHERE u.id = v_actor AND u.role = 'admin' AND u.is_active
@@ -57,7 +57,7 @@ def upgrade() -> None:
             v_price numeric;
             v_previous_actor text;
         BEGIN
-            -- numeric without typmod is received from the API; reject rounding/overflow.
+            -- Из API приходит numeric без ограничения точности; запрещаем округление и переполнение.
             IF p_price IS NULL OR p_price::text IN ('NaN', 'Infinity', '-Infinity')
                OR p_price <= 0 OR p_price > 9999999999.99
                OR p_price <> round(p_price, 2) THEN
@@ -78,8 +78,8 @@ def upgrade() -> None:
                 RETURN;
             END IF;
 
-            -- The API role cannot UPDATE price directly; the trigger records the actor
-            -- for this one operation, and the previous transaction-local context is restored.
+            -- Роль приложения не может напрямую изменить цену; триггер фиксирует автора
+            -- этой операции, после чего восстанавливается предыдущий контекст транзакции.
             v_previous_actor := current_setting('fitness.price_changed_by', true);
             PERFORM set_config('fitness.price_changed_by', p_admin::text, true);
             UPDATE public.membership_plans p SET price = p_price WHERE p.id = p_plan;

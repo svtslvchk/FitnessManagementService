@@ -1,4 +1,4 @@
-"""In-memory unit tests for scheduling rules; database EXCLUDE is tested in integration."""
+"""Модульные проверки расписания в памяти; ограничения EXCLUDE проверяются интеграционными тестами."""
 
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -313,7 +313,7 @@ async def test_update_preserves_duration_when_start_moves():
     assert result.ends_at == moved + timedelta(hours=1)
     assert result.capacity == 25
     assert uow.commits == 2
-    assert uow.locks[5][0] == "user"  # update takes user lock before session lock
+    assert uow.locks[5][0] == "user"  # При обновлении сначала блокируется пользователь, затем занятие.
 
 
 @pytest.mark.asyncio

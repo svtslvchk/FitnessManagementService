@@ -1,7 +1,6 @@
-"""Request/response schemas for the trainer profile catalogue.
+"""Схемы запросов и ответов справочника тренеров.
 
-A trainer first needs a User account with role=trainer, created in /users/trainers.
-The profile uses that existing account's UUID as its primary key.
+Сначала создаётся учётная запись с ролью trainer через /users/trainers. UUID этой записи служит первичным ключом профиля.
 """
 
 from typing import Annotated, Literal

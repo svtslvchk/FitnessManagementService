@@ -1,7 +1,6 @@
-"""Schedule sessions safely; booking/attendance transitions belong to later modules.
+"""Безопасное составление расписания. Изменения бронирований и посещений выполняются другими сервисами.
 
-The PostgreSQL GiST EXCLUDE constraints are the final concurrency guard.
-The service locks participating resources and translates overlap failures to 409.
+Ограничения EXCLUDE USING GiST в PostgreSQL окончательно защищают от пересечений. Сервис блокирует ресурсы и преобразует ошибки пересечения в HTTP 409.
 """
 
 from collections.abc import Callable
@@ -75,7 +74,7 @@ class ClassSessionService:
             uow.trainers is not None and uow.class_types is not None
             and uow.rooms is not None and uow.trainer_specializations is not None
         )
-        # User was locked by caller BEFORE any class_session lock.
+        # Пользователь уже заблокирован вызывающим кодом до блокировки занятия.
         if (locked_user is None or locked_user.role != "trainer"
                 or not locked_user.is_active):
             raise SessionUnavailableResourceError("Trainer account is unavailable")
@@ -90,9 +89,9 @@ class ClassSessionService:
             raise SessionUnavailableResourceError("Room is unavailable")
         if capacity > room.capacity:
             raise SessionCapacityError("Session capacity exceeds room capacity")
-        # User/trainer locks serialize specialization removal and scheduling.
-        # Do not lock the link itself: fitness_app intentionally has no UPDATE
-        # privilege on trainer_specializations (required for SELECT FOR UPDATE).
+        # Блокировки пользователя и профиля тренера согласуют удаление специализации и запись в расписание.
+        # Саму связь не блокируем: у fitness_app нет права UPDATE
+        # на trainer_specializations, необходимого для SELECT FOR UPDATE.
         if await uow.trainer_specializations.get_by_pair(
             trainer_id, class_type_id,
         ) is None:
@@ -180,8 +179,8 @@ class ClassSessionService:
         try:
             async with self.uow_factory() as uow:
                 assert uow.users is not None and uow.class_sessions is not None
-                # Non-locking lookup lets us lock trainer users FIRST, per project
-                # lock order, before locking the session row.
+                # Чтение без блокировки позволяет сначала заблокировать пользователей-тренеров,
+                # затем занятие согласно общему порядку блокировок.
                 snapshot = await uow.class_sessions.get_by_id(session_id)
                 if snapshot is None:
                     raise ClassSessionNotFoundError(session_id)
@@ -211,7 +210,7 @@ class ClassSessionService:
                 )
                 starts_at = changes.get("starts_at", row.starts_at)
                 if "starts_at" in changes and "ends_at" not in changes:
-                    # Moving only the start preserves original session duration.
+                    # При изменении только начала сохраняется исходная длительность занятия.
                     try:
                         ends_at = starts_at + (row.ends_at - row.starts_at)
                     except OverflowError as error:
@@ -229,14 +228,14 @@ class ClassSessionService:
             _raise_overlap(error)
 
     async def cancel_session(self, session_id: UUID) -> ClassSessionReadSchema:
-        """Cancel only if there are no bookings; full club cancellation is in module B6."""
+        """Отмена занятия без истории бронирований; согласованная отмена клубом выполняется сервисом бронирований."""
         async with self.uow_factory() as uow:
             assert uow.class_sessions is not None
             row = await uow.class_sessions.get_by_id_for_update(session_id)
             if row is None:
                 raise ClassSessionNotFoundError(session_id)
             if row.status == "cancelled":
-                return _read(row)  # idempotent
+                return _read(row)  # Повторный вызов не меняет состояние.
             if row.status != "scheduled":
                 raise SessionStatusConflictError("Completed sessions cannot be cancelled")
             if row.starts_at <= self.clock():

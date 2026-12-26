@@ -1,4 +1,4 @@
-"""Validation tests for the trainers API payloads."""
+"""Проверки валидации схем API тренеров."""
 
 from uuid import uuid4
 

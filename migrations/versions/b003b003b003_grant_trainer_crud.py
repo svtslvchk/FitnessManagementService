@@ -1,9 +1,8 @@
-"""Grant restricted trainer profile write privileges to the application role.
+"""Выдача роли приложения ограниченных прав на изменение профилей тренеров.
 
-Revision ID: b003b003b003
-Revises: b002b002b002
-
-SELECT is provided by default privileges of fitness_migrator.
+Ревизия: b003b003b003
+Предыдущая ревизия: b002b002b002
+Право SELECT предоставлено настройками прав по умолчанию для fitness_migrator.
 """
 
 from alembic import op

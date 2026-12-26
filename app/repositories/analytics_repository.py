@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.attendance_analytics import AttendanceAnalyticsQueries
 
-# Date range is half-open and evaluated in UTC, independent of the DB session timezone.
+# Полуоткрытый интервал рассчитывается в UTC независимо от часового пояса сеанса БД.
 _FROM = "(CAST(CAST(:date_from AS date) AS timestamp) AT TIME ZONE 'UTC')"
 _TO = "(CAST(CAST(:date_to AS date) AS timestamp) AT TIME ZONE 'UTC')"
 _PLAN = "(CAST(:plan_id AS bigint) IS NULL OR plan_id = CAST(:plan_id AS bigint))"
@@ -40,7 +40,7 @@ class AnalyticsRepository(AttendanceAnalyticsQueries):
         return dict(result.mappings().one())
 
     async def finance(self, date_from: date, date_to: date, plan_id: int | None) -> dict:
-        # One statement gives both periods the same MVCC snapshot.
+        # Один запрос обеспечивает одинаковый снимок MVCC для обоих периодов.
         return await self._one(f"""
             WITH periods AS (
                 SELECT 'current' AS period, {_FROM} AS lo, {_TO} AS hi

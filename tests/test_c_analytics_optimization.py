@@ -1,4 +1,4 @@
-"""Check analytics view parity across membership lifecycle states and index validity."""
+"""Проверка логики представления для разных состояний абонемента и валидности индексов."""
 import asyncio
 from datetime import UTC, datetime, timedelta
 

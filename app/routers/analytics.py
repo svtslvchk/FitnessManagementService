@@ -99,7 +99,7 @@ async def repeats(period: Period, service: Service, plan_id: Plan = None):
     return await service.repeats(*period, plan_id)
 
 
-# Stage 2 routes inherit the same administrator-only router dependency.
+# Маршруты наследуют ограничение доступа только для администратора.
 AttendanceService = Annotated[AttendanceAnalyticsService, Depends(get_attendance_analytics_service)]
 Grain = Literal['day', 'week', 'month']
 DimensionId = Annotated[int | None, Query(ge=1, le=9_223_372_036_854_775_807)]

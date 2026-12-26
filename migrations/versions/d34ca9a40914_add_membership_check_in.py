@@ -1,4 +1,4 @@
-"""Register a visit and debit it atomically under the API role."""
+"""Атомарная регистрация и списание посещения через роль приложения."""
 
 from alembic import op
 

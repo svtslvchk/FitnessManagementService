@@ -1,4 +1,4 @@
-"""SQLAlchemy persistence for class sessions; no commits here."""
+"""Работа с занятиями через SQLAlchemy; транзакциями управляет сервисный слой."""
 
 from collections.abc import Mapping
 from datetime import datetime
@@ -109,8 +109,7 @@ class ClassSessionRepository:
         await self.session.flush()
 
     async def has_any_bookings(self, session_id: UUID) -> bool:
-        # Any historical booking blocks editing until the coordinated booking
-        # cancellation / attendance logic is implemented by the next modules.
+        # Любое бронирование в истории блокирует редактирование занятия.
         found = await self.session.scalar(
             select(ClassBooking.id).where(ClassBooking.session_id == session_id).limit(1)
         )

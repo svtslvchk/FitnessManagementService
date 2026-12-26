@@ -1,4 +1,4 @@
-"""SQLAlchemy access to the rooms table; never commits a transaction."""
+"""Доступ к таблице rooms через SQLAlchemy без фиксации транзакций в репозитории."""
 
 from collections.abc import Mapping
 
@@ -90,7 +90,7 @@ class RoomRepository:
         await self.session.flush()
 
     async def max_future_session_capacity(self, room_id: int) -> int | None:
-        """Largest future session capacity in this room, excluding cancelled sessions."""
+        """Максимальная вместимость будущих занятий в зале без учёта отменённых занятий."""
         return await self.session.scalar(
             select(func.max(ClassSession.capacity)).where(
                 ClassSession.room_id == room_id,

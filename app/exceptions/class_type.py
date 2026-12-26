@@ -1,4 +1,4 @@
-"""Domain exceptions for class types (HTTP details are handled by the router)."""
+"""Предметные исключения для видов занятий; HTTP-ответы формируются в маршрутизаторе."""
 
 
 class ClassTypeNotFoundError(Exception):
@@ -10,5 +10,5 @@ class ClassTypeAlreadyExistsError(Exception):
 
 
 class ClassTypeInactiveError(Exception):
-    """Reserved for the class scheduling module."""
+    """Исключение предусмотрено для модуля расписания."""
     pass

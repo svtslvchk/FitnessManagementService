@@ -1,4 +1,4 @@
-"""Schema validation and serialization for class bookings."""
+"""Проверка валидации и сериализации схем бронирований."""
 
 from datetime import datetime, timezone
 from uuid import uuid4

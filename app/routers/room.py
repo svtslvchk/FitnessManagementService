@@ -1,4 +1,4 @@
-"""HTTP endpoints for training rooms."""
+"""HTTP-маршруты для залов."""
 
 from typing import Annotated
 

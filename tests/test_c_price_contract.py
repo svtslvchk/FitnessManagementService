@@ -1,4 +1,4 @@
-"""C deployment checks and direct SQL price audit, including maintenance writes."""
+"""Проверки развёртывания и аудита цен через SQL, включая административные изменения."""
 from decimal import Decimal
 
 import pytest

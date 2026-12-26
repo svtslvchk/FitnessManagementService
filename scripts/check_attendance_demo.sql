@@ -1,4 +1,4 @@
--- Run immediately after seed_attendance_demo.sql, before editing fixtures.
+-- Проверка сразу после seed_attendance_demo.sql, до изменения контрольных данных.
 DO $check$
 DECLARE
     n bigint;
